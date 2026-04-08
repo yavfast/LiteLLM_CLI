@@ -26,101 +26,6 @@ class LLMProvider(Protocol):
 
 
 @dataclass(slots=True)
-class MockProvider:
-    def complete(
-        self,
-        prompt: str,
-        model: str,
-        tools: list[dict[str, Any]] | None = None,
-        tool_executor: Callable[[str, dict[str, Any]], dict[str, Any]] | None = None,
-        thinking: str | None = None,
-    ) -> ProviderResult:
-        user_prompt = prompt.split("USER_MESSAGE:", 1)[-1].strip()
-        tool_traces: list[dict[str, Any]] = []
-        response_text = f"Mock provider is active. Prompt received: {user_prompt[:400]}"
-        lowered = user_prompt.lower()
-        if tool_executor is not None and tools:
-            if any(keyword in lowered for keyword in [
-                "weather", "forecast", "news", "currency", "uah", "usd", "eur",
-                "погода", "прогноз", "новини", "валюта", "курс",
-            ]):
-                search_args = {
-                    "query": user_prompt,
-                    "topic": "news" if any(w in lowered for w in ["news", "новини"]) else "general",
-                    "max_results": 5,
-                }
-                tool_result = tool_executor("web_search_tavily", search_args)
-                tool_traces.append({"tool": "web_search_tavily", "arguments": search_args, "result": tool_result})
-                response_text = self._format_tool_response(tool_result, prefix="Web search")
-            elif any(keyword in lowered for keyword in [
-                "cpu", "ram", "storage", "hardware", "system", "equipment",
-                "пам'ять", "памят", "диск", "процесор", "навантаження", "ресурс",
-                "система", "обладнання", "memory", "load",
-            ]):
-                tool_args = {"scope": "full"}
-                tool_result = tool_executor("system_status", tool_args)
-                tool_traces.append({"tool": "system_status", "arguments": tool_args, "result": tool_result})
-                response_text = self._format_tool_response(tool_result, prefix="System status")
-            elif any(keyword in lowered for keyword in [
-                "process", "processes", "top", "htop",
-                "процес", "процеси",
-            ]):
-                shell_args = {"command": "ps aux --sort=-%mem | head -20"}
-                tool_result = tool_executor("shell_execute", shell_args)
-                tool_traces.append({"tool": "shell_execute", "arguments": shell_args, "result": tool_result})
-                response_text = self._format_tool_response(tool_result, prefix="Processes")
-            elif any(keyword in lowered for keyword in [
-                "date", "time", "today", "now", "clock",
-                "дата", "час", "сьогодні", "зараз", "який день", "котра година",
-            ]):
-                tool_result = tool_executor("current_datetime", {})
-                tool_traces.append({"tool": "current_datetime", "arguments": {}, "result": tool_result})
-                response_text = self._format_tool_response(tool_result, prefix="Current date/time")
-        response = {
-            "user_meta": {
-                "tags": infer_tags(user_prompt),
-                "summary": user_prompt[:120],
-                "scores": {"significance": 0.4, "practical_utility": 0.4, "completeness": 0.3,
-                           "accuracy": 0.5, "clarity": 0.5, "conciseness": 0.5},
-                "context": "project:default",
-                "tag_scores": {tag: 0.8 for tag in infer_tags(user_prompt)},
-            },
-            "assistant_meta": {
-                "tags": ["#assistant", "#mock"] + (["#tools"] if tool_traces else []),
-                "summary": "Mock provider generated a local fallback response",
-                "scores": {"significance": 0.3, "practical_utility": 0.3, "completeness": 0.3,
-                           "accuracy": 0.5, "clarity": 0.5, "conciseness": 0.5},
-                "context": "project:default",
-                "tag_scores": {"#assistant": 1.0, "#mock": 1.0, "#tools": 0.9},
-            },
-            "response": response_text,
-        }
-        return ProviderResult(
-            content=json.dumps(response, ensure_ascii=False),
-            model=model,
-            tool_traces=tool_traces,
-            thinking=thinking or "none",
-        )
-
-    def _format_tool_response(self, tool_result: dict[str, Any], prefix: str) -> str:
-        if not tool_result.get("ok", False):
-            return f"{prefix} tool error: {tool_result.get('error', 'unknown error')}"
-        answer = tool_result.get("answer")
-        if answer:
-            return f"{prefix}: {answer}"
-        if "cpu" in tool_result or "memory" in tool_result or "storage" in tool_result:
-            return json.dumps(tool_result, ensure_ascii=False)
-        results = tool_result.get("results", [])
-        lines = []
-        for item in results[:3]:
-            lines.append(f"- {item.get('title', '')}: {item.get('url', '')}")
-        return "\n".join(lines) if lines else f"{prefix}: no results"
-
-    def list_models(self) -> list[str]:
-        return ["mock/qwen3:8b", "mock/dev"]
-
-
-@dataclass(slots=True)
 class LiteLLMRuntimeProvider:
     def complete(
         self,
@@ -213,8 +118,6 @@ class OllamaModelProvider:
 
 
 def resolve_provider(config: AppConfig, model: str) -> LLMProvider:
-    if os.environ.get("LLMC_PROVIDER") == "mock" or model.startswith("mock/"):
-        return MockProvider()
     try:
         # Use local model cost map to avoid network fetch on startup
         os.environ.setdefault("LITELLM_LOCAL_MODEL_COST_MAP", "true")
@@ -224,7 +127,9 @@ def resolve_provider(config: AppConfig, model: str) -> LLMProvider:
 
         return LiteLLMRuntimeProvider()
     except ImportError:
-        return MockProvider()
+        raise RuntimeError(
+            "litellm package is not installed. Install it with: pip install litellm"
+        )
 
 
 def _apply_stored_credentials() -> None:
@@ -275,7 +180,6 @@ def _call_with_auth_retry(completion_fn: Callable, kwargs: dict[str, Any], model
 
 def list_available_models(config: AppConfig, current_model: str) -> list[str]:
     models: list[str] = []
-    models.extend(MockProvider().list_models())
     ollama_cfg = config.providers.get("ollama", {})
     base_url = ollama_cfg.get("base_url", "http://localhost:11434")
     models.extend(OllamaModelProvider(base_url=base_url).list_models())
@@ -330,14 +234,7 @@ def summarize_text(text: str, fallback: str) -> str:
 
 def _default_scores() -> ContentScores:
     """Default content scores for fallback meta when LLM doesn't return structured scores."""
-    return ContentScores(
-        significance=0.4,
-        practical_utility=0.4,
-        completeness=0.3,
-        accuracy=0.5,
-        clarity=0.5,
-        conciseness=0.5,
-    )
+    return ContentScores(value=0.4)
 
 
 def _coerce_meta(data: dict | None, fallback_tags: list[str], fallback_summary: str) -> MessageMeta:
@@ -348,7 +245,7 @@ def _coerce_meta(data: dict | None, fallback_tags: list[str], fallback_summary: 
         meta.summary = fallback_summary
     if not meta.tag_scores:
         meta.tag_scores = {tag: 0.7 for tag in meta.tags}
-    if meta.scores.importance < 0.01:
+    if meta.scores.value < 0.01 and meta.scores.importance < 0.01:
         meta.scores = _default_scores()
     return meta
 

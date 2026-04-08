@@ -36,7 +36,6 @@ def build_parser() -> argparse.ArgumentParser:
 
     run_parser = subparsers.add_parser("run", help="Run a single prompt")
     run_parser.add_argument("prompt", nargs="?", default="")
-    run_parser.add_argument("--provider", choices=["mock", "auto"], default="auto")
     run_parser.add_argument("--role", default="main_agent")
     run_parser.add_argument("--model", default="")
     run_parser.add_argument("--thinking", default="")
@@ -57,8 +56,7 @@ def main(argv: list[str] | None = None) -> int:
     if args.config_dir:
         os.environ["LLMC_CONFIG_DIR"] = args.config_dir
     root_dir = Path.cwd()
-    provider_override = None if getattr(args, "provider", "auto") == "auto" else args.provider
-    app = LLMCApplication(root_dir=root_dir, provider_override=provider_override)
+    app = LLMCApplication(root_dir=root_dir)
 
     if args.command == "run":
         prompt = args.prompt

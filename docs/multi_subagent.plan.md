@@ -71,7 +71,7 @@ What to implement:
 **Depends on:** Phase 3
 
 Changes:
-- Add tests for `spawn_subagents` with mock provider
+- Add tests for `spawn_subagents` with patched provider
 - Add tests for `format_multi_results`
 - Add CLI-level test for `/delegate-multi`
 

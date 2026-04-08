@@ -19,20 +19,32 @@ Source: [src/llmc/models.py](./../src/llmc/models.py)
 Fields:
 - `tags: list[str]`
 - `summary: str`
-- `importance: float`
+- `scores: ContentScores` — content evaluation (always has `value`, optional detailed fields)
 - `context: str`
 - `tag_scores: dict[str, float]`
 
+`ContentScores` structure:
+- `value: float` (0.0–1.0) — mandatory universal relevance indicator
+- 17 optional detailed fields (each 0.0–1.0, only filled when relevant):
+  - Quality: `credibility`, `completeness`, `timeliness`, `accuracy`
+  - Presentation: `objectivity`, `conciseness`, `clarity`, `structure`
+  - Impact: `significance`, `urgency`, `originality`, `contextuality`
+  - Ethics: `bias_free`, `anti_clickbait`, `practical_utility`
+  - Verification: `authority`, `verifiability`
+- `importance` property: uses detailed composite when available, falls back to `value`
+
 Normalization rules:
 - missing payload becomes an empty metadata object
-- `importance` accepts numbers and named values `none|low|medium|med|normal|high|critical`
+- `scores` accepts a dict; `value` is always required, other fields are optional
+- legacy `importance` (float or named value) is mapped to `value` + all composite fields for backward compat
 - `tag_scores` values are coerced to float where possible
 - invalid score values fall back to `0.0`
+- serialization is sparse: `to_dict()` emits `value` + only non-zero detailed fields
 
 Invariants:
 - `tags` must serialize as strings
 - `summary` must always be present, even if synthesized
-- `importance` must be stored as a numeric value after parsing
+- `scores.value` must always be present as a float after parsing
 
 ### [SP_LLMC_01_02] Message
 
@@ -121,13 +133,14 @@ Each layer is truncated independently to its token budget share.
 ### [SP_LLMC_03_02] Message scoring
 
 The runtime scores candidate topic-context messages using:
-- freshness decay from message age
+- freshness decay from message age (exponential, 72h half-life)
 - inferred tag relevance using `tag_scores` or tag membership
-- normalized importance from `[-1, 1]` style values into `[0, 1]`
+- importance from `ContentScores` (composite of detailed scores, or `value` fallback)
+- keyword overlap between query and candidate message
 - context boost when `context == project:default`
 
-Effective formula in prose:
-- `score = 0.2 * freshness + 0.5 * tag_relevance + 0.3 * normalized_importance + context_boost`
+Effective formula:
+- `score = 0.15 * freshness + 0.40 * tag_relevance + 0.15 * keyword_overlap + 0.30 * importance + context_boost`
 
 ### [SP_LLMC_03_03] Persistent project state loading
 
@@ -142,7 +155,8 @@ Behavior:
 
 ### [SP_LLMC_03_04] Context promotion
 
-Only assistant messages with `importance >= 0.5` are promoted into markdown context files.
+Only assistant messages with `importance >= 0.6` are promoted into markdown context files.
+Topic files additionally require matching `tag_score >= 0.5` and current-tags membership.
 
 Outputs:
 - project summary append to `contexts/projects/default/_state.md`
@@ -157,7 +171,7 @@ Source: [src/llmc/app.py](./../src/llmc/app.py)
 Required sequence:
 1. parse input
 2. expand referenced files and directories
-3. optionally collect preflight tool context when not using mock provider
+3. collect preflight tool context for obvious live-data requests
 4. load session messages
 5. infer current tags
 6. assemble context
@@ -198,12 +212,11 @@ Every provider must implement:
 - `complete(...) -> ProviderResult`
 - `list_models() -> list[str]`
 
-### [SP_LLMC_05_02] MockProvider
+### [SP_LLMC_05_02] Provider resolution
 
 Behavior:
-- always returns a valid JSON payload string
-- can execute built-in tools heuristically when tools are supplied
-- marks assistant output with `#assistant` and `#mock`
+- `resolve_provider` requires `litellm` to be installed
+- raises `RuntimeError` with install instructions if `litellm` is not available
 
 ### [SP_LLMC_05_03] LiteLLMRuntimeProvider
 
@@ -400,7 +413,6 @@ On authentication error during `litellm.completion()` for `github_copilot/` mode
 ### [SP_LLMC_12_01] Expected fallback behavior
 
 The runtime must continue operating when any of the following occur:
-- `litellm` is unavailable
 - user config is absent
 - Tavily credentials are absent
 - provider output is not valid JSON
@@ -426,5 +438,6 @@ Implemented tests relevant to this specification include:
 
 ## 14. Changelog
 
+- 2026-04-08: Removed MockProvider; litellm is now required. Updated MessageMeta to use ContentScores with mandatory `value` field and optional detailed scores. Updated scoring formula and context promotion thresholds.
 - 2026-03-30: Added SP_LLMC_11 — provider authentication, interactive `/model`, credential persistence, auth error recovery.
 - 2026-03-24: Created reverse-engineered runtime specification during `dev-flow onboard`.

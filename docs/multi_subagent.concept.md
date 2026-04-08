@@ -34,7 +34,7 @@ tasks in parallel and receive an aggregated result.
 - The orchestrator (parent) remains synchronous from the user's perspective:
   it blocks until all subagents finish.
 - Maximum concurrency is bounded to avoid resource exhaustion (configurable cap).
-- Must work with both mock and real providers.
+- Must work with any LiteLLM-supported provider.
 
 ## 2. Domain Model  {#C_MSA_02}
 

@@ -81,7 +81,7 @@ class ContextTests(unittest.TestCase):
             (root / "roles").mkdir(parents=True)
             (root / "roles" / "main_agent.ai.md").write_text("role MainAgent {}", encoding="utf-8")
             manager = ContextManager(root, AppConfig())
-            assembly = manager.assemble_context([], ["#general"], "mock/qwen3:8b")
+            assembly = manager.assemble_context([], ["#general"], "ollama/qwen3:8b")
             self.assertEqual(len(assembly.layers), 4)
 
 

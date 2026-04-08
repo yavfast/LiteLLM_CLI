@@ -46,6 +46,9 @@ CONTENT_SCORE_FIELDS: tuple[str, ...] = (
 
 @dataclass(slots=True)
 class ContentScores:
+    # Mandatory: universal relevance/value indicator (always set)
+    value: float = 0.0
+    # Optional detailed scores — only filled when relevant to the message
     # 1. Information Quality
     credibility: float = 0.0
     completeness: float = 0.0
@@ -71,8 +74,11 @@ class ContentScores:
 
     @property
     def importance(self) -> float:
-        """Composite importance score (0.0–1.0) for context scoring."""
-        return (
+        """Composite importance score (0.0–1.0) for context scoring.
+
+        Uses detailed scores when available, falls back to `value`.
+        """
+        detailed = (
             0.25 * self.significance
             + 0.20 * self.practical_utility
             + 0.15 * self.completeness
@@ -81,19 +87,30 @@ class ContentScores:
             + 0.10 * self.accuracy
             + 0.05 * self.credibility
         )
+        if detailed > 0.01:
+            return detailed
+        return self.value
 
     @classmethod
     def from_dict(cls, data: dict[str, Any] | None) -> "ContentScores":
         if not data or not isinstance(data, dict):
             return cls()
         kwargs: dict[str, float] = {}
+        if "value" in data:
+            kwargs["value"] = _coerce_score(data["value"], 0.0)
         for field_name in CONTENT_SCORE_FIELDS:
             if field_name in data:
                 kwargs[field_name] = _coerce_score(data[field_name], 0.0)
         return cls(**kwargs)
 
     def to_dict(self) -> dict[str, float]:
-        return asdict(self)
+        """Sparse serialization: always emit `value`, other fields only when non-zero."""
+        result: dict[str, float] = {"value": self.value}
+        for field_name in CONTENT_SCORE_FIELDS:
+            val = getattr(self, field_name)
+            if val > 0.0:
+                result[field_name] = val
+        return result
 
 
 @dataclass(slots=True)
@@ -127,6 +144,7 @@ class MessageMeta:
         elif "importance" in data:
             legacy_imp = _coerce_score(data["importance"], 0.0)
             scores = ContentScores(
+                value=legacy_imp,
                 significance=legacy_imp,
                 practical_utility=legacy_imp,
                 completeness=legacy_imp,
@@ -277,7 +295,7 @@ class ShellResult:
 class SubagentTask:
     description: str
     tags: list[str] = field(default_factory=list)
-    provider: str = "mock"
+    provider: str = "auto"
 
 
 @dataclass(slots=True)

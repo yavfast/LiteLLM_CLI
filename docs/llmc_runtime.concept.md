@@ -21,7 +21,7 @@ Included:
 - CLI and REPL execution flow
 - context assembly and message scoring
 - JSONL session persistence
-- provider abstraction with LiteLLM and mock fallback
+- provider abstraction with LiteLLM
 - built-in tool execution for web search and system status
 - role-based subagent delegation via separate process execution
 
@@ -44,7 +44,7 @@ Conversation state must survive process restarts without a database dependency. 
 
 ### [C_LLMC_01_03] Graceful degradation
 
-The application must continue working when optional dependencies or model capabilities are unavailable. This is why the implementation keeps a mock provider, heuristic tag inference, and non-streaming fallback behavior.
+The application must continue working when model capabilities vary. This is why the implementation keeps heuristic tag inference, fallback metadata synthesis, and non-streaming fallback behavior. The `litellm` package is required for provider connectivity.
 
 ### [C_LLMC_01_04] Tool usage without orchestration bloat
 
@@ -73,7 +73,7 @@ The provider is instructed to return JSON with:
 - `assistant_meta`
 - `response`
 
-The runtime uses these metadata objects to persist summaries, tags, importance, and per-tag scores. When the provider returns invalid JSON, the runtime synthesizes fallback metadata locally.
+The runtime uses these metadata objects to persist summaries, tags, content scores (with mandatory `value` and optional detailed evaluation), and per-tag scores. When the provider returns invalid JSON, the runtime synthesizes fallback metadata locally.
 
 ### [C_LLMC_02_03] Persistence loop
 
@@ -178,4 +178,5 @@ The current runtime concept is satisfied when:
 
 ## 9. Changelog
 
+- 2026-04-08: Removed mock provider; litellm is required. Updated metadata model to ContentScores with value + optional detailed fields.
 - 2026-03-24: Created authoritative runtime concept from the implemented codebase during `dev-flow onboard`.

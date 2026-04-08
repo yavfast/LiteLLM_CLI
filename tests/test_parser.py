@@ -11,10 +11,10 @@ class ParserTests(unittest.TestCase):
         self.assertFalse(parsed.is_slash_command)
 
     def test_parse_slash_command(self) -> None:
-        parsed = parse_user_input("/model mock/dev")
+        parsed = parse_user_input("/model ollama/qwen3:8b")
         self.assertTrue(parsed.is_slash_command)
         self.assertEqual(parsed.command_name, "model")
-        self.assertEqual(parsed.command_args, ["mock/dev"])
+        self.assertEqual(parsed.command_args, ["ollama/qwen3:8b"])
 
     def test_infer_tags_uses_keywords_and_extensions(self) -> None:
         tags = infer_tags("Please review this bug", ["src/main.py"])

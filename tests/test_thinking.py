@@ -26,7 +26,7 @@ class ThinkingConfigTests(unittest.TestCase):
             (root / "roles").mkdir()
             (root / "roles" / "main_agent.ai.md").write_text("role MainAgent {}", encoding="utf-8")
             with patch.dict(os.environ, {"LLMC_CONFIG_DIR": str(root)}):
-                app = LLMCApplication(root_dir=root, provider_override="mock")
+                app = LLMCApplication(root_dir=root)
             fake_provider = type(
                 "FakeProvider",
                 (),
@@ -49,7 +49,7 @@ class ThinkingConfigTests(unittest.TestCase):
             (root / "roles").mkdir()
             (root / "roles" / "main_agent.ai.md").write_text("role MainAgent {}", encoding="utf-8")
             with patch.dict(os.environ, {"LLMC_CONFIG_DIR": str(root)}):
-                app = LLMCApplication(root_dir=root, provider_override="mock")
+                app = LLMCApplication(root_dir=root)
             app.current_thinking_override = "low"
             fake_provider = type(
                 "FakeProvider",

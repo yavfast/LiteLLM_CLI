@@ -80,6 +80,9 @@ New parameter:
 |-----------|------|----------|-------------|
 | query_keywords | set[str] | no | Default: empty set |
 
+`importance` is sourced from `ContentScores`: uses detailed composite when
+available (significance, practical_utility, etc.), falls back to `value` field.
+
 When `query_keywords` is empty, `keyword_overlap` is 0.0 and the formula
 reduces to the same relative weights as before (rescaled).
 

@@ -110,14 +110,14 @@ class ContextManager:
 
     # Tags excluded from topic file creation (too generic)
     _SKIP_TOPIC_TAGS: frozenset[str] = frozenset({
-        "#general", "#assistant", "#mock", "#tools",
+        "#general", "#assistant", "#tools",
     })
 
     def update_contexts(self, message: Message, current_tags: list[str] | None = None) -> None:
         if not message.meta.summary:
             return
-        # Project state: only high-significance facts
-        if message.meta.scores.significance >= 0.6:
+        # Project state: only high-value facts
+        if message.meta.importance >= 0.6:
             self._append_fact(self.project_dir / "_state.md", "Project State", message)
         # Topic files: only for relevant tags with sufficient score
         for tag in message.meta.tags:
@@ -184,7 +184,7 @@ class ContextManager:
     def _build_topic_context(self, messages: list[Message], current_tags: list[str], user_text: str = "") -> str:
         query_kw = extract_keywords(user_text) if user_text else set()
         scored = []
-        for message in messages[:-4] if len(messages) > 4 else []:
+        for message in messages[:-6] if len(messages) > 6 else []:
             scored.append((self.score_message(message, current_tags, query_keywords=query_kw), message))
         scored.sort(key=lambda item: item[0], reverse=True)
         selected = [message for _, message in scored[:8]]
@@ -192,7 +192,7 @@ class ContextManager:
         return "\n\n".join(blocks) or "No topic context available."
 
     def _build_active_window(self, messages: list[Message]) -> str:
-        window = messages[-4:]
+        window = messages[-6:]
         if not window:
             return "No recent conversation."
         return "\n\n".join(self._render_message_block(message) for message in window)

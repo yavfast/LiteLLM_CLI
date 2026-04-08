@@ -50,8 +50,8 @@ role MainAgent {
         inline_meta_processing:
             purpose: "Генерувати мета-дані для кожного повідомлення"
             response_contract:
-                - "user_meta: tags, summary, importance, context, tag_scores"
-                - "assistant_meta: tags, summary, importance, context, tag_scores"
+                - "user_meta: tags, summary, scores (value + optional detailed), context, tag_scores"
+                - "assistant_meta: tags, summary, scores (value + optional detailed), context, tag_scores"
                 - "response: текст відповіді"
 }
 ```
@@ -132,7 +132,7 @@ role Refactorer {
 model Message {
     role: String @required                  # "user" | "assistant" | "system"
     content: String @required               # Текст повідомлення
-    meta: MessageMeta                       # Мета-дані (теги, summary, importance)
+    meta: MessageMeta                       # Мета-дані (теги, summary, scores)
     ts: DateTime @required                  # Мітка часу
     pinned: Boolean = false                 # Context Pinning
     token_count: Integer                    # Кількість токенів
@@ -144,10 +144,20 @@ model Message {
 ```yaml
 model MessageMeta {
     tags: List[String] @required            # ["#css", "#ui", "#code"]
-    summary: String @required @maxLength(200) # Однорядковий підсумок
-    importance: Float @required             # -1.0 … +1.0
+    summary: String @required @maxLength(200) # Семантична суть повідомлення
+    scores: ContentScores @required         # value (обов'язковий) + опціональні детальні оцінки
     context: String                         # "project:ui-kit", "task:refactor"
     tag_scores: Map[String, Float]          # {"#css": 0.9, "#ui": 0.6}
+}
+
+model ContentScores {
+    value: Float @required                  # 0.0–1.0, загальна цінність повідомлення
+    # Опціональні детальні оцінки (заповнюються лише коли доречні):
+    # Quality: credibility, completeness, timeliness, accuracy
+    # Presentation: objectivity, conciseness, clarity, structure
+    # Impact: significance, urgency, originality, contextuality
+    # Ethics: bias_free, anti_clickbait, practical_utility
+    # Verification: authority, verifiability
 }
 ```
 
@@ -247,7 +257,7 @@ context ProjectContext {
         - "skills/*.md"                     # Навички проєкту (auto-load)
 
     update_rules:
-        trigger: "importance >= 0.5 AND tags match"
+        trigger: "importance >= 0.6 AND tags match"
         action: "append_or_create"
 }
 ```
@@ -276,7 +286,7 @@ context RoleContext {
     access_level: "read_only"  # для субагента; MainAgent може оновлювати
 
     update_rules:
-        trigger: "after subagent task completion with importance >= 0.5"
+        trigger: "after subagent task completion with importance >= 0.6"
         action: "update_patterns_and_errors"
 }
 ```
@@ -410,8 +420,8 @@ task ScoreMessage {
     steps: |
         1. freshness = decay_function(current_time - message.ts)
         2. tag_relevance = average(tag_scores для тегів, що збігаються з current_tags)
-        3. importance = message.meta.importance (нормалізований до 0…1)
-        4. score = w1 * freshness + w2 * tag_relevance + w3 * importance
+        3. importance = message.meta.importance (composite з detailed scores або value fallback)
+        4. score = 0.15 * freshness + 0.40 * tag_relevance + 0.15 * keyword_overlap + 0.30 * importance + context_boost
            де w1=0.2, w2=0.5, w3=0.3 (налаштовувані)
 }
 ```
@@ -587,7 +597,7 @@ workflow ProcessStep {
         session_store.append(assistant_msg)
 
         # 8. Фонове оновлення контекстів
-        if assistant_msg.meta.importance >= 0.5:
+        if assistant_msg.meta.importance >= 0.6:
             background.update_contexts(
                 message=assistant_msg,
                 project_context=ProjectContext,

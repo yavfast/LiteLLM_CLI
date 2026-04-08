@@ -48,7 +48,7 @@
    JSONL-сесії, автозбереження, відновлення останньої сесії, compaction.
 
 5. `providers.py`
-   Адаптер до LiteLLM та fallback mock-провайдер для development/test середовищ.
+   Адаптер до LiteLLM. Пакет `litellm` є обов'язковою залежністю.
 
 6. `roles.py` і `subagents.py`
    Завантаження AI-DSL ролей і ізольоване делегування задач окремому процесу.
@@ -63,7 +63,7 @@
 
 ### 3.3. Стратегії fallback
 
-- Якщо `litellm` недоступний, використовується `MockProvider`.
+- Пакет `litellm` є обов'язковим; без нього система видає зрозумілу помилку з інструкціями встановлення.
 - Якщо `rich` або `prompt_toolkit` недоступні, TUI деградує до простого REPL.
 - Якщо відповідь LLM не JSON, застосовується локальний парсер-евристика.
 
@@ -91,7 +91,7 @@
 ### Фаза 4. Провайдери та meta-processing
 
 - Додати LiteLLM adapter.
-- Додати mock provider.
+- Додати fallback metadata synthesis.
 - Додати parser structured response.
 - Додати fallback meta extraction.
 
@@ -129,6 +129,6 @@
 
 - `python -m unittest discover -s tests -v` проходить успішно;
 - `python -m llmc --help` працює;
-- `python -m llmc run "test" --provider mock` повертає відповідь;
+- `python -m llmc run "test" --json` повертає структуровану відповідь;
 - slash-команди обробляються без аварій;
 - створюються та оновлюються файли в `sessions/` і `contexts/`.

@@ -37,14 +37,12 @@ def _format_tool_yaml(tool_name: str, result: dict[str, Any]) -> str:
 
 
 class LLMCApplication:
-    def __init__(self, root_dir: Path, config_path: Path | None = None, provider_override: str | None = None) -> None:
+    def __init__(self, root_dir: Path, config_path: Path | None = None) -> None:
         self.root_dir = root_dir
         self.config_path = config_path
         self.data_dir = get_config_dir()
         self.config: AppConfig = load_config(config_path)
         setup_env_early(self.config)
-        if provider_override == "mock":
-            self.config.general.default_model = "mock/qwen3:8b"
         self.console = TerminalConsole(history_path=self.data_dir / ".llmc_history")
         self.store = SessionStore(self.data_dir / "sessions")
         self.context_manager = ContextManager(self.data_dir, self.config)
@@ -95,17 +93,16 @@ class LLMCApplication:
         if parsed.is_slash_command:
             return self._handle_command(parsed.command_name, parsed.command_args), {"response": ""}
 
-        enriched_content = self._expand_file_refs(parsed.text, parsed.file_refs)
-        preflight_traces: list[dict[str, object]] = []
-        if not self.current_model.startswith("mock/"):
-            preflight_context, preflight_traces = self._collect_preflight_tool_context(parsed.text)
-            if preflight_context:
-                enriched_content = f"{enriched_content}\n\n## Tool Context\n\n{preflight_context}" if enriched_content else preflight_context
+        user_content = self._expand_file_refs(parsed.text, parsed.file_refs)
+        preflight_context, preflight_traces = self._collect_preflight_tool_context(parsed.text)
+        # Tool Context is only for the current prompt, not persisted in session history
+        prompt_content = user_content
+        if preflight_context:
+            prompt_content = f"{user_content}\n\n## Tool Context\n\n{preflight_context}" if user_content else preflight_context
         messages = self.store.load_messages(self.active_session)
         current_tags = infer_tags(parsed.text, parsed.file_refs)
         assembly = self.context_manager.assemble_context(messages, current_tags, self.current_model, user_text=parsed.text)
-        recent_turns = messages[-6:]
-        prompt = self._build_prompt(assembly.to_prompt(), enriched_content, recent_turns)
+        prompt = self._build_prompt(assembly.to_prompt(), prompt_content)
         self._save_llm_context(prompt)
         provider = resolve_provider(self.config, self.current_model)
         tools_for_request = [] if preflight_traces else self.tool_registry.schemas()
@@ -121,9 +118,10 @@ class LLMCApplication:
         except Exception as exc:
             error_msg = f"Provider error ({self.current_model}): {exc}"
             return CommandOutcome(message=error_msg), {"response": "", "error": str(exc)}
+        self._save_llm_context(prompt, provider_result.content)
         structured = parse_structured_response(provider_result.content, parsed.text, parsed.file_refs)
 
-        user_message = Message(role="user", content=enriched_content, meta=structured.user_meta)
+        user_message = Message(role="user", content=user_content, meta=structured.user_meta)
         assistant_message = Message(role="assistant", content=structured.response, meta=structured.assistant_meta)
         self.store.append(self.active_session, user_message)
         self.store.append(self.active_session, assistant_message)
@@ -195,7 +193,7 @@ class LLMCApplication:
             if not args:
                 return CommandOutcome(message="Usage: /delegate <task>")
             task = " ".join(args)
-            response = spawn_subagent(self.data_dir, task, infer_tags(task), provider="mock")
+            response = spawn_subagent(self.data_dir, task, infer_tags(task), provider=self.current_model)
             return CommandOutcome(message=response)
         if command_name == "delegate-multi":
             if not args:
@@ -308,11 +306,14 @@ class LLMCApplication:
             self.current_model, default=self.config.general.token_budget,
         )
 
-    def _save_llm_context(self, prompt: str) -> None:
-        """Save the full LLM context to sessions/llm_context.txt for analysis."""
+    def _save_llm_context(self, prompt: str, response: str = "") -> None:
+        """Save the full LLM context and response to sessions/llm_context.md for analysis."""
         context_path = self.data_dir / "sessions" / "llm_context.md"
         try:
-            context_path.write_text(prompt, encoding="utf-8")
+            content = prompt
+            if response:
+                content += "\n\n---\n\n## LLM Response\n\n" + response
+            context_path.write_text(content, encoding="utf-8")
         except Exception:
             pass
 
@@ -339,18 +340,9 @@ class LLMCApplication:
                 chunks.append(f"### Missing: `{ref}`\n\nFile not found")
         return "\n\n".join(chunks)
 
-    def _build_prompt(self, context_prompt: str, user_content: str, recent_messages: list[Message] | None = None) -> str:
+    def _build_prompt(self, context_prompt: str, user_content: str) -> str:
         from datetime import datetime, timezone
 
-        history_block = ""
-        if recent_messages:
-            turns: list[str] = []
-            for msg in recent_messages:
-                content = msg.meta.summary if msg.summary_only else msg.content
-                preview = content[:300]
-                role = msg.role.upper()
-                turns.append(f"**{role}:**\n{preview}")
-            history_block = "\n\n## Conversation History\n\n" + "\n\n".join(turns) + "\n"
         now = datetime.now(timezone.utc).astimezone()
         current_date = now.strftime("%Y-%m-%d %H:%M %Z (%A)")
         meta_block = f"\n## Metadata\n\n- **current_datetime:** {current_date}\n"
@@ -363,17 +355,19 @@ class LLMCApplication:
             "- `summary`: concise semantic essence of the message (NOT a description like "
             '"this message is about X", but the core meaning itself, e.g. '
             '"Python decorators wrap functions to add behavior without modifying source code")\n'
-            "- `scores`: content evaluation object with fields (each 0.0–1.0):\n"
-            "  - Quality: `credibility`, `completeness`, `timeliness`, `accuracy`\n"
-            "  - Presentation: `objectivity`, `conciseness`, `clarity`, `structure`\n"
-            "  - Impact: `significance`, `urgency`, `originality`, `contextuality`\n"
-            "  - Ethics: `bias_free`, `anti_clickbait`, `practical_utility`\n"
-            "  - Verification: `authority`, `verifiability`\n"
+            "- `scores`: content evaluation object:\n"
+            "  - `value` (REQUIRED, 0.0–1.0): overall message relevance/usefulness\n"
+            "  - Optional detailed fields (include ONLY those relevant to this specific message):\n"
+            "    Quality: `credibility`, `completeness`, `timeliness`, `accuracy`\n"
+            "    Presentation: `objectivity`, `conciseness`, `clarity`, `structure`\n"
+            "    Impact: `significance`, `urgency`, `originality`, `contextuality`\n"
+            "    Ethics: `bias_free`, `anti_clickbait`, `practical_utility`\n"
+            "    Verification: `authority`, `verifiability`\n"
+            "  - For low-value messages (greetings, acknowledgments): just `{\"value\": 0.1}` is enough\n"
             "- `context`: context label (e.g. \"project:default\")\n"
             "- `tag_scores`: dict mapping each tag to relevance score (0.0–1.0)\n\n"
             "Use the available built-in tools when the user asks for fresh web information or local system status.\n\n"
             f"**Available tools:** {', '.join(self.tool_registry.names())}\n"
-            f"{history_block}\n"
             f"{meta_block}\n"
             f"## User Message\n\n{user_content}"
         )

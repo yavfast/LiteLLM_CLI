@@ -163,7 +163,7 @@ class InteractiveModelSelectTests(unittest.TestCase):
         self._env_patcher = patch.dict(os.environ, {"LLMC_CONFIG_DIR": str(root)})
         self._env_patcher.start()
         self.addCleanup(self._env_patcher.stop)
-        return LLMCApplication(root_dir=root, provider_override="mock")
+        return LLMCApplication(root_dir=root)
 
     def test_model_with_args_still_does_direct_switch(self) -> None:
         with TemporaryDirectory() as tmp:

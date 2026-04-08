@@ -10,7 +10,7 @@ from llmc.models import SubagentResult, SubagentTask
 from llmc.roles import RoleRegistry
 
 
-def spawn_subagent(root_dir: Path, task_description: str, tags: list[str], provider: str = "mock") -> str:
+def spawn_subagent(root_dir: Path, task_description: str, tags: list[str], provider: str = "auto") -> str:
     role_name = RoleRegistry(root_dir / "roles").resolve_for_tags(tags)
     command = [
         sys.executable,
@@ -20,10 +20,10 @@ def spawn_subagent(root_dir: Path, task_description: str, tags: list[str], provi
         task_description,
         "--role",
         role_name,
-        "--provider",
-        provider,
         "--json",
     ]
+    if provider != "auto":
+        command.extend(["--model", provider])
     completed = subprocess.run(
         command,
         cwd=root_dir,

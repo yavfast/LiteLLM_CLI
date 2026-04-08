@@ -24,7 +24,7 @@ Fields:
 |-------|------|----------|---------|-------------|-------------|
 | description | str | yes | — | non-empty | Task to delegate |
 | tags | list[str] | no | [] | — | Tags for role resolution |
-| provider | str | no | "mock" | — | Provider override |
+| provider | str | no | "auto" | — | Model override for subagent |
 
 ### 01_02. SubagentResult  {#SP_MSA_01_02}
 

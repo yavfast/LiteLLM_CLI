@@ -1,42 +1,42 @@
 # Dev-Flow Active Context
 
 > **Last updated:** 2026-04-08
-> **Session:** Fix: multi-dimensional content scores + semantic summary
+> **Session:** Fix: Remove MockProvider
 
 ## Current Work Item
 
 | Field | Value |
 |-------|-------|
-| **Document** | `docs/llmc_runtime.sp.md` — MessageMeta.scores |
+| **Document** | `docs/llmc_runtime.sp.md` — SP_LLMC_05_02 MockProvider |
 | **Pipeline phase** | `fix` — awaiting commit approval |
 | **Status** | `review-passed` |
-| **Traceable ID** | `SP_RET_01 / SP_RET_02_03` |
+| **Traceable ID** | `SP_LLMC_05_02` |
 
 ## Current Task
 
-Replaced single `importance: float` field in `MessageMeta` with a multi-dimensional
-`ContentScores` dataclass (17 parameters across 5 categories). Updated `summary` field
-instructions to require semantic essence rather than topic description.
+Removed MockProvider entirely from the codebase. litellm is now required — resolve_provider
+raises RuntimeError with install instructions if litellm is missing.
 
 ### Changes Summary
 
-- **models.py**: Added `ContentScores` dataclass with 17 evaluation parameters + composite `importance` property. `MessageMeta` now has `scores: ContentScores` instead of `importance: float`. Full backward compat for old JSONL sessions.
-- **context.py**: Updated `score_message` (importance already 0-1, no normalization needed), adjusted thresholds (`update_contexts` 0.5→0.4, `_build_topic_context` -0.5→0.1). Fixed pre-existing timezone naive/aware mismatch bug.
-- **providers.py**: Updated `MockProvider` to emit `scores` dict. Added `_default_scores()` fallback. Updated `_coerce_meta` to apply defaults when scores are near-zero. Improved `summarize_text` to extract first sentence.
-- **app.py**: Updated prompt instructions with detailed scores schema and semantic summary guidance.
-- **tests**: Updated all tests for new `ContentScores` structure. Added `ContentScoresTests`.
+- **providers.py**: Deleted MockProvider class (90+ lines), removed mock from resolve_provider and list_available_models
+- **app.py**: Removed provider_override parameter, removed mock/ prefix check for preflight, /delegate uses current_model
+- **cli.py**: Removed --provider flag entirely
+- **subagents.py**: Default provider "mock" -> "auto", uses --model flag instead of --provider
+- **models.py**: SubagentTask.provider default "mock" -> "auto"
+- **context.py**: Removed "#mock" from _SKIP_TOPIC_TAGS
+- **tests**: Deleted test_builtin_tool_usage.py, rewrote test_cli.py with FakeProvider, updated 6 test files
 
 ## Progress State
 
-- [x] Analyze root cause
-- [x] Plan fix
-- [x] Implement changes (models, context, providers, app)
+- [x] Analyze root cause and scope
+- [x] Plan removal
+- [x] Implement changes (providers, app, cli, subagents, models, context)
 - [x] Update tests
-- [x] Run tests — 88/88 passed
-- [x] Pre-commit review by subagent
-- [x] Fix review findings (3 issues)
-- [x] Re-run tests — 88/88 passed
+- [x] Run tests — 87/87 passed
+- [x] Pre-commit review — passed (0 blocking, 1 warning: docs need update)
 - [ ] Await user commit approval
+- [ ] Propagate: update docs (concept, spec, plan files still reference MockProvider)
 
 ## Blocking Issues
 
@@ -46,11 +46,13 @@ None.
 
 | Type | Name / Path | Note |
 |------|-------------|------|
-| Spec | [docs/semantic_retrieval.sp.md](docs/semantic_retrieval.sp.md) | SP_RET — scoring & context assembly |
-| Spec | [docs/llmc_runtime.sp.md](docs/llmc_runtime.sp.md) | SP_LLMC — runtime contracts |
+| Spec | [docs/llmc_runtime.sp.md](docs/llmc_runtime.sp.md) | SP_LLMC_05_02 needs update |
+| Concept | [docs/llmc_runtime.concept.md](docs/llmc_runtime.concept.md) | References mock fallback |
+| Plan | [docs/implementation_plan.md](docs/implementation_plan.md) | References mock provider |
 
 ## Recent Changes
 
-- 2026-04-08: Replaced `importance: float` with `ContentScores` (17 params). Updated scoring, thresholds, prompts, tests.
+- 2026-04-08: Removed MockProvider. litellm is now required dependency.
+- 2026-04-08: Added LLM response to llm_context.md diagnostic file.
+- 2026-04-08: Replaced `importance: float` with `ContentScores` (17 params).
 - 2026-03-29: Added `ShellExecuteTool` builtin tool (`SP_LLMC_06_05`).
-- 2026-03-29: Onboard phase completed.

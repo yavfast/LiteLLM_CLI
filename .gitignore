@@ -1,0 +1,36 @@
+# Python
+**/__pycache__/
+*.py[cod]
+*.egg-info/
+dist/
+build/
+*.egg
+
+# Virtual environments
+.venv/
+venv/
+
+# IDE
+.idea/
+.vscode/
+*.swp
+*.swo
+
+# Testing / Coverage
+.pytest_cache/
+htmlcov/
+.coverage
+coverage.xml
+
+# llmc runtime data
+.llmc_cfg/
+sessions/
+contexts/
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Environment
+.env
+.env.local

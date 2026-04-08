@@ -68,13 +68,6 @@ class CopilotProviderResolutionTests(unittest.TestCase):
         provider = resolve_provider(config, "github_copilot/gpt-5-mini")
         self.assertIsInstance(provider, LiteLLMRuntimeProvider)
 
-    def test_copilot_model_not_treated_as_mock(self) -> None:
-        from llmc.providers import MockProvider
-
-        config = AppConfig()
-        provider = resolve_provider(config, "github_copilot/gpt-5-mini")
-        self.assertNotIsInstance(provider, MockProvider)
-
 
 class CopilotProviderCompleteFlowTests(unittest.TestCase):
     """LiteLLMRuntimeProvider.complete() works with github_copilot/ models (mocked)."""
@@ -276,7 +269,7 @@ class CopilotAppIntegrationTests(unittest.TestCase):
             (root / "roles").mkdir()
             (root / "roles" / "main_agent.ai.md").write_text("role MainAgent {}", encoding="utf-8")
             with patch.dict(os.environ, {"LLMC_CONFIG_DIR": str(root)}):
-                app = LLMCApplication(root_dir=root, provider_override="mock")
+                app = LLMCApplication(root_dir=root)
                 outcome = app._handle_command("model", ["github-copilot/claude-sonnet-4"])
             self.assertEqual(app.current_model, "github_copilot/claude-sonnet-4")
             self.assertIn("github_copilot/claude-sonnet-4", outcome.message)
