@@ -1,0 +1,28 @@
+skills:
+  - id: SK_SLM_01
+    title: Structured LLM response contract
+    summary: >
+      The prompt instructs the LLM to return JSON with exactly three keys:
+      user_meta (tags, summary, importance, context, tag_scores),
+      assistant_meta (same schema), and response (the answer string).
+      This meta-in-response pattern avoids a second LLM call for annotation.
+    tags: [json-response, metadata]
+    source: src/llmc/app.py _build_prompt(), src/llmc/providers.py parse_structured_response()
+
+  - id: SK_SLM_02
+    title: Fallback metadata synthesis on parse failure
+    summary: >
+      When the LLM returns non-JSON (e.g., plain text), parse_structured_response()
+      synthesizes MessageMeta using infer_tags() on the text and summarize_text().
+      The raw response is used as the message content unchanged.
+      This ensures the system always produces storable records.
+    tags: [fallback-parsing, metadata]
+    source: src/llmc/providers.py parse_structured_response()
+
+  - id: SK_SLM_03
+    title: Code fence stripping
+    summary: >
+      The LLM may wrap JSON in ```json ... ``` fences. parse_structured_response()
+      strips leading ``` and "json" prefix before JSON parsing.
+    tags: [json-response]
+    source: src/llmc/providers.py parse_structured_response()

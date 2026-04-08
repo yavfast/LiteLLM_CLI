@@ -1,0 +1,10 @@
+status: completed
+started: "2026-03-29"
+completed: "2026-03-29"
+step: completed
+modules_analyzed: 13
+modules_documented: 13
+notes: >
+  Onboarded from existing code. Concept, spec, and plan docs already existed
+  in docs/ (llmc_runtime.concept.md, llmc_runtime.sp.md, llmc_runtime.plan.md).
+  All phases marked completed; docs set to active/completed status.

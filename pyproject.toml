@@ -1,0 +1,30 @@
+[build-system]
+requires = ["setuptools>=68", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "llmc"
+version = "0.1.0"
+description = "Minimalist context-aware LLM client with dynamic context assembly"
+readme = "docs/project_concept.md"
+requires-python = ">=3.11"
+dependencies = [
+    "litellm>=1.65.0",
+    "prompt_toolkit>=3.0.48",
+    "PyYAML>=6.0.1",
+    "rich>=13.9.4",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=8.3.5",
+]
+
+[project.scripts]
+llmc = "llmc.cli:main"
+
+[tool.setuptools]
+package-dir = {"" = "src"}
+
+[tool.setuptools.packages.find]
+where = ["src"]

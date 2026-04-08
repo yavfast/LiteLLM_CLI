@@ -1,0 +1,28 @@
+skills:
+  - id: SK_LITELLM_01
+    title: Model name normalization
+    summary: >
+      litellm expects provider/model format. GitHub Copilot models use github_copilot/
+      (underscore) internally but may arrive as github-copilot/ (hyphen) from user input.
+      normalize_model_name() in providers.py converts hyphen to underscore.
+    tags: [model-naming, litellm]
+    source: src/llmc/providers.py normalize_model_name()
+
+  - id: SK_LITELLM_02
+    title: Tool-calling loop pattern
+    summary: >
+      LiteLLM tool-calling requires iterating: send → check for tool_calls in response →
+      execute each tool → append tool result message with role="tool" → resend.
+      The project uses a max-4-round loop. After 4 rounds, returns error string.
+      Tool call arguments arrive as a JSON string in function.arguments — must be parsed.
+    tags: [tool-calling, litellm]
+    source: src/llmc/providers.py LiteLLMRuntimeProvider.complete()
+
+  - id: SK_LITELLM_03
+    title: reasoning_effort parameter
+    summary: >
+      LiteLLM passes reasoning_effort to models that support it (e.g., o1, claude-3.7-sonnet).
+      Pass "none" to disable, "low"/"medium"/"high" for effort levels.
+      When thinking == "default", reasoning_effort is NOT passed (model uses its own default).
+    tags: [reasoning-effort, litellm]
+    source: src/llmc/providers.py LiteLLMRuntimeProvider.complete()

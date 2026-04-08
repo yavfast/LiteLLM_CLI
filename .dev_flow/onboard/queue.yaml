@@ -1,0 +1,53 @@
+modules:
+  - name: utils
+    layer: 0
+    file: src/llmc/utils.py
+    status: docs_generated
+  - name: config
+    layer: 0
+    file: src/llmc/config.py
+    status: docs_generated
+  - name: models
+    layer: 1
+    file: src/llmc/models.py
+    status: docs_generated
+  - name: parser
+    layer: 2
+    file: src/llmc/parser.py
+    status: docs_generated
+  - name: storage
+    layer: 2
+    file: src/llmc/storage.py
+    status: docs_generated
+  - name: console
+    layer: 2
+    file: src/llmc/console.py
+    status: docs_generated
+  - name: roles
+    layer: 2
+    file: src/llmc/roles.py
+    status: docs_generated
+  - name: context
+    layer: 3
+    file: src/llmc/context.py
+    status: docs_generated
+  - name: tools
+    layer: 3
+    file: src/llmc/tools.py
+    status: docs_generated
+  - name: providers
+    layer: 3
+    file: src/llmc/providers.py
+    status: docs_generated
+  - name: subagents
+    layer: 4
+    file: src/llmc/subagents.py
+    status: docs_generated
+  - name: app
+    layer: 5
+    file: src/llmc/app.py
+    status: docs_generated
+  - name: cli
+    layer: 6
+    file: src/llmc/cli.py
+    status: docs_generated

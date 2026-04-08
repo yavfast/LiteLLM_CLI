@@ -1,0 +1,17 @@
+domains:
+  - name: litellm
+    path: litellm/
+    topics: [litellm, llm-providers, model-naming, tool-calling, reasoning-effort]
+    description: LiteLLM library integration patterns for this project
+  - name: context-assembly
+    path: context-assembly/
+    topics: [context, token-budget, scoring, markdown-memory]
+    description: Dynamic context budgeting and message scoring strategies
+  - name: structured-llm-responses
+    path: structured-llm-responses/
+    topics: [json-response, metadata, fallback-parsing]
+    description: LLM structured output contract and fallback patterns
+  - name: testing
+    path: testing/
+    topics: [pytest, mock-provider, live-integration]
+    description: Testing approach and provider isolation strategies

@@ -1,0 +1,27 @@
+skills:
+  - id: SK_TEST_01
+    title: MockProvider for unit tests
+    summary: >
+      MockProvider returns deterministic responses and can execute real tools if
+      tool_executor is passed. In tests, pass tool_executor=None to prevent tool calls
+      and keep unit tests isolated. Use provider_override="mock" in CLI tests.
+    tags: [pytest, mock-provider]
+    source: src/llmc/providers.py MockProvider, tests/test_cli.py
+
+  - id: SK_TEST_02
+    title: Live integration test isolation
+    summary: >
+      Live tests (requiring real API keys or running LLM) live in
+      live_integration_flows.py. They are NOT pytest-discoverable (no test_ prefix).
+      Run them manually. This keeps CI fast and side-effect free.
+    tags: [live-integration, pytest]
+    source: tests/live_integration_flows.py
+
+  - id: SK_TEST_03
+    title: Testing tool error paths
+    summary: >
+      Tools with external calls (TavilyWebSearchTool) can be tested for error paths
+      by constructing the tool with api_key=None or by monkeypatching urllib.
+      All error paths return dicts with ok=False, never raise exceptions.
+    tags: [pytest, mock-provider]
+    source: tests/test_tools.py

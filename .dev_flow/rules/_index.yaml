@@ -1,0 +1,53 @@
+rules:
+  - id: R_NAMING_01
+    file: naming.md
+    summary: Module-level naming conventions
+    severity: must
+  - id: R_NAMING_02
+    file: naming.md
+    summary: Dataclass field naming
+    severity: must
+  - id: R_STRUCT_01
+    file: structure.md
+    summary: Dataclasses use slots=True
+    severity: should
+  - id: R_STRUCT_02
+    file: structure.md
+    summary: Layer boundary between data and logic
+    severity: should
+  - id: R_ARCH_01
+    file: architecture.md
+    summary: Dependency direction: higher layers may import lower, not vice versa
+    severity: must
+  - id: R_ARCH_02
+    file: architecture.md
+    summary: Single source of truth for domain types in models.py
+    severity: must
+  - id: R_ARCH_03
+    file: architecture.md
+    summary: Optional dependencies wrapped with try/except at import site
+    severity: must
+  - id: R_ERR_01
+    file: error-handling.md
+    summary: Tools return dict with ok=false on failure, never raise
+    severity: must
+  - id: R_ERR_02
+    file: error-handling.md
+    summary: JSON parse failures in provider responses produce graceful fallback metadata
+    severity: must
+  - id: R_STYLE_01
+    file: style.md
+    summary: from __future__ import annotations in all modules
+    severity: must
+  - id: R_STYLE_02
+    file: style.md
+    summary: All public functions have type annotations
+    severity: should
+  - id: R_TEST_01
+    file: testing.md
+    summary: Each module has a corresponding test_*.py file
+    severity: should
+  - id: R_TEST_02
+    file: testing.md
+    summary: Mock provider used for unit tests; live tests isolated in live_integration_flows.py
+    severity: must

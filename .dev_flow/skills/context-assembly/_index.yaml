@@ -1,0 +1,32 @@
+skills:
+  - id: SK_CTX_01
+    title: Four-layer context assembly with independent budgets
+    summary: >
+      Context is assembled as four independently budgeted layers: system_core (5%),
+      project_state (25%), topic_context (30%), active_window (40%).
+      Each layer is truncated independently. The sum of percentages = 100 but in practice
+      under-utilization of one layer does NOT donate budget to others — each is a hard cap.
+    tags: [context, token-budget]
+    source: src/llmc/context.py ContextManager.assemble_context()
+
+  - id: SK_CTX_02
+    title: Message relevance scoring formula
+    summary: >
+      score = 0.2*freshness + 0.5*tag_relevance + 0.3*importance + context_boost
+      Freshness decays exponentially over 72 hours.
+      Tag relevance averages per-tag scores from MessageMeta.tag_scores;
+      a present but unscored tag contributes 0.7.
+      Importance is scaled from [-1,1] to [0,1].
+      Messages from context "project:default" get +0.1 boost.
+    tags: [scoring, context]
+    source: src/llmc/context.py ContextManager.score_message()
+
+  - id: SK_CTX_03
+    title: Context promotion threshold
+    summary: >
+      High-importance messages (importance >= 0.5) are promoted to persistent markdown files:
+      - contexts/projects/default/_state.md (all qualifying messages)
+      - contexts/topics/{tag}.md (for each #word tag without ":" in the tag)
+      This creates persistent memory across sessions without a database.
+    tags: [markdown-memory, context]
+    source: src/llmc/context.py ContextManager.update_contexts()
