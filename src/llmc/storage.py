@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+from datetime import datetime, timezone
 from pathlib import Path
 
 from llmc.models import Message, SessionHandle
@@ -20,7 +21,10 @@ class SessionStore:
         path = self.sessions_dir / f"{session_id}.jsonl"
         if path.exists():
             return SessionHandle(session_id=session_id, file_path=path)
-        existing = sorted(self.sessions_dir.glob("*.jsonl"))
+        # Only resume today's sessions (UTC). A stale file from a previous day
+        # starts a new session instead of silently extending yesterday's log.
+        today_prefix = datetime.now(timezone.utc).strftime("%Y-%m-%d")
+        existing = sorted(self.sessions_dir.glob(f"{today_prefix}-*.jsonl"))
         if existing:
             latest = existing[-1]
             return SessionHandle(session_id=latest.stem, file_path=latest)

@@ -295,8 +295,12 @@ Source: [src/llmc/storage.py](./../src/llmc/storage.py)
 
 Rules:
 - a requested session is reused if its file already exists
-- otherwise the newest existing `.jsonl` file becomes the active session
-- if no sessions exist, a new one is created
+- otherwise the newest existing `.jsonl` file **from the current UTC date** becomes the active session
+- sessions from previous UTC dates are never auto-resumed — a new session is created instead
+- if no sessions exist for today, a new one is created
+
+Session filenames follow the `YYYY-MM-DD-HH-MM` slug format, so the UTC date prefix
+is compared via a `YYYY-MM-DD-*.jsonl` glob.
 
 ### [SP_LLMC_07_02] JSONL persistence
 
@@ -436,7 +440,8 @@ Implemented tests relevant to this specification include:
 
 ## 14. Changelog
 
+- 2026-04-13: SP_LLMC_07_01 updated — auto-resume restricted to sessions from the current UTC date; stale-date files start a fresh session.
+- 2026-04-13: Removed ContextConfig and per-layer percentage budgets. SP_LLMC_01_04 and SP_LLMC_03_01 updated accordingly.
 - 2026-04-08: Removed MockProvider; litellm is now required. Updated MessageMeta to use ContentScores with mandatory `value` field and optional detailed scores. Updated scoring formula and context promotion thresholds.
 - 2026-03-30: Added SP_LLMC_11 — provider authentication, interactive `/model`, credential persistence, auth error recovery.
-- 2026-04-13: Removed ContextConfig and per-layer percentage budgets. SP_LLMC_01_04 and SP_LLMC_03_01 updated accordingly.
 - 2026-03-24: Created reverse-engineered runtime specification during `dev-flow onboard`.
