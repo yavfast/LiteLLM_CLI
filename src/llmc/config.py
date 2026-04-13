@@ -25,14 +25,6 @@ class GeneralConfig:
 
 
 @dataclass(slots=True)
-class ContextConfig:
-    system_core_pct: int = 5
-    project_state_pct: int = 25
-    topic_context_pct: int = 30
-    active_window_pct: int = 40
-
-
-@dataclass(slots=True)
 class ToolsConfig:
     auto_approve: bool = False
     shell_timeout: int = 30
@@ -48,7 +40,6 @@ class ModelsConfig:
 @dataclass(slots=True)
 class AppConfig:
     general: GeneralConfig = field(default_factory=GeneralConfig)
-    context: ContextConfig = field(default_factory=ContextConfig)
     tools: ToolsConfig = field(default_factory=ToolsConfig)
     models: ModelsConfig = field(default_factory=ModelsConfig)
     providers: dict[str, dict[str, str]] = field(
@@ -119,7 +110,7 @@ def save_config(config: AppConfig, config_path: Path | None = None) -> None:
     existing: dict[str, Any] = {}
     if config_path.exists():
         existing = yaml.safe_load(config_path.read_text(encoding="utf-8")) or {}
-    # Only persist user-facing sections — not providers/tools/context defaults
+    # Only persist user-facing sections — not providers/tools
     safe_overlay = {
         "general": asdict(config.general),
         "models": asdict(config.models),

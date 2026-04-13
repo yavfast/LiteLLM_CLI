@@ -214,7 +214,6 @@ class Message:
 @dataclass(slots=True)
 class ContextLayer:
     name: str
-    budget_pct: int
     content: str
     token_count: int
 

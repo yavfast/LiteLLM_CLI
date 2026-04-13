@@ -109,14 +109,13 @@ class TerminalConsole:
         if self._console and Table:
             table = Table(title="Context")
             table.add_column("Layer")
-            table.add_column("Budget %")
             table.add_column("Tokens")
             for layer in assembly.layers:
-                table.add_row(layer.name, str(layer.budget_pct), str(layer.token_count))
+                table.add_row(layer.name, str(layer.token_count))
             self._console.print(table)
             return
         for layer in assembly.layers:
-            print(f"{layer.name}: {layer.budget_pct}% -> {layer.token_count} tokens")
+            print(f"{layer.name}: {layer.token_count} tokens")
 
     def confirm_action(self, prompt: str, input_func: Callable[[str], str] = input) -> tuple[bool, bool, str | None]:
         answer = input_func(f"{prompt} [y/n/e/a]: ").strip().lower()

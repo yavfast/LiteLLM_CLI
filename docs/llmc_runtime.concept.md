@@ -36,7 +36,7 @@ Explicitly out of scope for the current runtime baseline:
 
 ### [C_LLMC_01_01] Predictable context budgets
 
-Every model call must fit inside a bounded token budget by splitting prompt material into fixed layers with configurable percentages.
+Every model call must fit inside a bounded token budget. The prompt material is split into four named layers; each layer provides its full content without a fixed percentage allocation.
 
 ### [C_LLMC_01_02] Cheap persistence
 
@@ -64,7 +64,7 @@ Before every non-command prompt, the runtime assembles four context layers:
 - `topic_context`
 - `active_window`
 
-Each layer is truncated independently against its configured budget share. This keeps the prompt shape stable while still allowing older relevant messages to compete for inclusion.
+Each layer provides its full content. Layers have natural size bounds: `topic_context` is limited to the top 8 scored messages, `active_window` to the last 6 messages. The total token usage is reported per layer but not constrained by fixed allocations.
 
 ### [C_LLMC_02_02] Structured response contract
 
@@ -179,4 +179,5 @@ The current runtime concept is satisfied when:
 ## 9. Changelog
 
 - 2026-04-08: Removed mock provider; litellm is required. Updated metadata model to ContentScores with value + optional detailed fields.
+- 2026-04-13: Removed fixed percentage budget allocation from four-layer context assembly. Layers now provide full content without configurable `_pct` splits.
 - 2026-03-24: Created authoritative runtime concept from the implemented codebase during `dev-flow onboard`.

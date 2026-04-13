@@ -81,7 +81,6 @@ Source: [src/llmc/config.py](./../src/llmc/config.py)
 
 Sections:
 - `general`
-- `context`
 - `tools`
 - `models`
 - `providers`
@@ -89,7 +88,6 @@ Sections:
 Defaults:
 - `general.default_model = ollama/qwen3.5:9b`
 - `general.token_budget = 8192`
-- context percentages `5/25/30/40`
 - shell timeout `30`
 
 Merge rules:
@@ -128,7 +126,7 @@ Order is fixed:
 3. `topic_context`
 4. `active_window`
 
-Each layer is truncated independently to its token budget share.
+Each layer provides its full content. `topic_context` is bounded to the top 8 scored messages; `active_window` to the last 6 messages. There is no per-layer percentage budget allocation.
 
 ### [SP_LLMC_03_02] Message scoring
 
@@ -440,4 +438,5 @@ Implemented tests relevant to this specification include:
 
 - 2026-04-08: Removed MockProvider; litellm is now required. Updated MessageMeta to use ContentScores with mandatory `value` field and optional detailed scores. Updated scoring formula and context promotion thresholds.
 - 2026-03-30: Added SP_LLMC_11 — provider authentication, interactive `/model`, credential persistence, auth error recovery.
+- 2026-04-13: Removed ContextConfig and per-layer percentage budgets. SP_LLMC_01_04 and SP_LLMC_03_01 updated accordingly.
 - 2026-03-24: Created reverse-engineered runtime specification during `dev-flow onboard`.

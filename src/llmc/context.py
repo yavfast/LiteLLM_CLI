@@ -51,62 +51,23 @@ class ContextManager:
     # [SP_RET_02_05]
     def assemble_context(self, messages: list[Message], current_tags: list[str], model: str, user_text: str = "") -> ContextAssembly:
         current_tags = dedupe_preserve_order(current_tags)
-        budget = self.config.general.token_budget
+        # token_budget is passed through to ContextAssembly for display; layers are not truncated
+        token_budget = self.config.general.token_budget
         layers: list[ContextLayer] = []
 
-        system_core = self._truncate_to_budget(
-            self._build_system_core(model),
-            int(budget * self.config.context.system_core_pct / 100),
-        )
-        layers.append(
-            ContextLayer(
-                name="system_core",
-                budget_pct=self.config.context.system_core_pct,
-                content=system_core,
-                token_count=token_count(system_core),
-            )
-        )
+        system_core = self._build_system_core(model)
+        layers.append(ContextLayer(name="system_core", content=system_core, token_count=token_count(system_core)))
 
-        project_state = self._truncate_to_budget(
-            self._load_project_state(current_tags),
-            int(budget * self.config.context.project_state_pct / 100),
-        )
-        layers.append(
-            ContextLayer(
-                name="project_state",
-                budget_pct=self.config.context.project_state_pct,
-                content=project_state,
-                token_count=token_count(project_state),
-            )
-        )
+        project_state = self._load_project_state(current_tags)
+        layers.append(ContextLayer(name="project_state", content=project_state, token_count=token_count(project_state)))
 
-        topic_context = self._truncate_to_budget(
-            self._build_topic_context(messages, current_tags, user_text),
-            int(budget * self.config.context.topic_context_pct / 100),
-        )
-        layers.append(
-            ContextLayer(
-                name="topic_context",
-                budget_pct=self.config.context.topic_context_pct,
-                content=topic_context,
-                token_count=token_count(topic_context),
-            )
-        )
+        topic_context = self._build_topic_context(messages, current_tags, user_text)
+        layers.append(ContextLayer(name="topic_context", content=topic_context, token_count=token_count(topic_context)))
 
-        active_window = self._truncate_to_budget(
-            self._build_active_window(messages),
-            int(budget * self.config.context.active_window_pct / 100),
-        )
-        layers.append(
-            ContextLayer(
-                name="active_window",
-                budget_pct=self.config.context.active_window_pct,
-                content=active_window,
-                token_count=token_count(active_window),
-            )
-        )
+        active_window = self._build_active_window(messages)
+        layers.append(ContextLayer(name="active_window", content=active_window, token_count=token_count(active_window)))
 
-        return ContextAssembly(token_budget=budget, layers=layers, active_tags=current_tags)
+        return ContextAssembly(token_budget=token_budget, layers=layers, active_tags=current_tags)
 
     # Tags excluded from topic file creation (too generic)
     _SKIP_TOPIC_TAGS: frozenset[str] = frozenset({
@@ -206,8 +167,3 @@ class ContextManager:
             f"content: {summary_prefix}{message.content}"
         )
 
-    def _truncate_to_budget(self, text: str, max_tokens: int) -> str:
-        if token_count(text) <= max_tokens:
-            return text
-        approx_chars = max_tokens * 4
-        return text[:approx_chars].rstrip() + "\n[TRUNCATED]"
