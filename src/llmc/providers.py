@@ -25,6 +25,16 @@ class LLMProvider(Protocol):
     def list_models(self) -> list[str]: ...
 
 
+# Tools whose output is a pure function of arguments within a single turn —
+# safe to dedupe identical calls. Mutable tools (shell_execute) are excluded
+# because re-running them can be the user's intent.
+_DEDUPABLE_TOOLS: frozenset[str] = frozenset({
+    "web_search_tavily",
+    "system_status",
+    "current_datetime",
+})
+
+
 @dataclass(slots=True)
 class LiteLLMRuntimeProvider:
     def complete(
@@ -39,6 +49,11 @@ class LiteLLMRuntimeProvider:
 
         messages = _prompt_to_messages(prompt)
         tool_traces: list[dict[str, Any]] = []
+        # Dedup cache — identical (name, args) tool calls reuse the first
+        # result instead of re-issuing the network request. Scoped to
+        # idempotent/read-only tools; mutable tools like shell_execute
+        # may be legitimately re-run and are never deduped.
+        tool_result_cache: dict[tuple[str, str], dict[str, Any]] = {}
         resolved_thinking = (thinking or "none").strip().lower()
         for _ in range(8):
             kwargs: dict[str, Any] = {"model": model, "messages": messages}
@@ -68,8 +83,17 @@ class LiteLLMRuntimeProvider:
                     name = str(function.get("name", ""))
                     raw_arguments = function.get("arguments", {})
                     arguments = _parse_tool_arguments(raw_arguments)
-                    result = tool_executor(name, arguments)
-                    tool_traces.append({"tool": name, "arguments": arguments, "result": result})
+                    dedupable = name in _DEDUPABLE_TOOLS
+                    cache_key = (name, json.dumps(arguments, ensure_ascii=False, sort_keys=True))
+                    cached = tool_result_cache.get(cache_key) if dedupable else None
+                    if cached is not None:
+                        result = cached
+                        tool_traces.append({"tool": name, "arguments": arguments, "result": result, "cached": True})
+                    else:
+                        result = tool_executor(name, arguments)
+                        if dedupable:
+                            tool_result_cache[cache_key] = result
+                        tool_traces.append({"tool": name, "arguments": arguments, "result": result})
                     messages.append(
                         {
                             "role": "tool",

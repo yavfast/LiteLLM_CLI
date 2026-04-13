@@ -221,8 +221,12 @@ Behavior:
 Behavior:
 - converts the final prompt into `system` and `user` messages when possible
 - passes `reasoning_effort` unless the requested thinking mode is `default`
-- supports tool-calling loops for up to four rounds
+- supports tool-calling loops for up to eight rounds
 - retries once without tools if the first tool-enabled response is blank and contains no tool calls
+- deduplicates tool calls within a single `complete()` invocation by `(name, canonical-args-JSON)`
+  for the whitelisted idempotent tools (`web_search_tavily`, `system_status`, `current_datetime`);
+  repeat calls reuse the cached result and traces mark them with `cached: true`. Mutable tools
+  (e.g. `shell_execute`) are never deduped — a repeated call may be the user's intent.
 
 Failure mode:
 - if tool-calling never converges, returns plain text `Tool-calling loop exceeded max rounds`
@@ -440,6 +444,7 @@ Implemented tests relevant to this specification include:
 
 ## 14. Changelog
 
+- 2026-04-13: SP_LLMC_05_03 updated — LiteLLMRuntimeProvider dedupes identical tool calls within one `complete()` invocation to avoid redundant web/shell/disk requests.
 - 2026-04-13: SP_LLMC_07_01 updated — auto-resume restricted to sessions from the current UTC date; stale-date files start a fresh session.
 - 2026-04-13: Removed ContextConfig and per-layer percentage budgets. SP_LLMC_01_04 and SP_LLMC_03_01 updated accordingly.
 - 2026-04-08: Removed MockProvider; litellm is now required. Updated MessageMeta to use ContentScores with mandatory `value` field and optional detailed scores. Updated scoring formula and context promotion thresholds.
