@@ -13,6 +13,7 @@ dependencies = [
     "prompt_toolkit>=3.0.48",
     "PyYAML>=6.0.1",
     "rich>=13.9.4",
+    "tiktoken>=0.7.0",
 ]
 
 [project.optional-dependencies]

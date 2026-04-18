@@ -66,11 +66,18 @@ class LLMCApplication:
         return payload
 
     def repl(self) -> int:
+        # Switch to the full-screen TUI console for interactive sessions.
+        try:
+            from llmc.tui import TUIConsole
+            self.console = TUIConsole()
+        except Exception:
+            pass  # fall back to TerminalConsole
+
         first_loop = True
         while True:
             messages = self.store.load_messages(self.active_session)
             last_assembly = self.context_manager.assemble_context(messages, ["#general"], self.current_model)
-            self.console.print_header(self.current_model, self.active_session.session_id, last_assembly.total_tokens, self.config.general.token_budget)
+            self.console.print_status(self.current_model, last_assembly.total_tokens, self.config.general.token_budget)
             if first_loop and messages:
                 self.console.print_history(messages)
                 first_loop = False
@@ -94,6 +101,11 @@ class LLMCApplication:
             return self._handle_command(parsed.command_name, parsed.command_args), {"response": ""}
 
         user_content = self._expand_file_refs(parsed.text, parsed.file_refs)
+
+        # Show user message in the TUI feed immediately, before the LLM call.
+        if render_output and hasattr(self.console, "print_user_message"):
+            self.console.print_user_message(user_content)
+
         preflight_context, preflight_traces = self._collect_preflight_tool_context(parsed.text)
         # Tool Context is only for the current prompt, not persisted in session history
         prompt_content = user_content
@@ -127,6 +139,9 @@ class LLMCApplication:
         self.store.append(self.active_session, assistant_message)
         self.context_manager.update_contexts(assistant_message, current_tags)
         if render_output:
+            all_traces = preflight_traces + provider_result.tool_traces
+            if all_traces and hasattr(self.console, "print_tool_traces"):
+                self.console.print_tool_traces(all_traces)
             self.console.print_message(assistant_message)
         updated_context = self.context_manager.assemble_context(self.store.load_messages(self.active_session), current_tags, self.current_model, user_text=parsed.text)
 

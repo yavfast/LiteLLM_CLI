@@ -16,7 +16,12 @@ def now_utc() -> str:
 def token_count(text: str) -> int:
     if not text:
         return 0
-    return max(1, math.ceil(len(text) / 4))
+    try:
+        import tiktoken
+        enc = tiktoken.get_encoding("cl100k_base")
+        return len(enc.encode(text))
+    except Exception:
+        return max(1, math.ceil(len(text) / 4))
 
 
 def slugify(value: str) -> str:

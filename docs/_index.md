@@ -7,6 +7,8 @@
 | [llmc_runtime.concept.md](./llmc_runtime.concept.md) | concept | active | Reverse-engineered runtime concept for the implemented `llmc` application |
 | [llmc_runtime.sp.md](./llmc_runtime.sp.md) | specification | active | Executable contracts and invariants for the current Python runtime |
 | [llmc_runtime.plan.md](./llmc_runtime.plan.md) | plan | completed | Reverse-engineered baseline plan showing how the current runtime was implemented |
+| [registries.plan.md](./registries.plan.md) | plan | in-progress | Tool & Command registries implementation (C_LLMC_02_07, C_LLMC_02_08) — migration plan prior to TUI merge |
+| [ext_adoption/hermes-agent.md](./ext_adoption/hermes-agent.md) | advisory | active | Adoption notes from `ext_repos/hermes-agent` (source of registry ideas) |
 
 ## Historical Design Notes
 

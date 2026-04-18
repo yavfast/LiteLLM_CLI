@@ -54,23 +54,22 @@ class TerminalConsole:
     def read_input(self, prompt: str = "> ") -> str:
         return input(prompt)
 
-    def print_header(self, model: str, session_id: str, tokens: int, budget: int) -> None:
-        text = f"llmc v0.1 | model: {model} | session: {session_id} | tokens: {tokens}/{budget}"
-        if self._console and Panel:
-            self._console.print(Panel(text, title="llmc"))
+    def print_status(self, model: str, tokens: int, budget: int) -> None:
+        fill_pct = int(tokens / budget * 100) if budget > 0 else 0
+        status_text = f"model: {model} | context: {tokens}/{budget} ({fill_pct}%)"
+        if self._console:
+            self._console.print(f"[dim]{status_text}[/dim]")
             return
-        print(text)
+        print(status_text)
 
     def print_message(self, message: Message) -> None:
         heading = f"[{message.role}]"
         if self._console and Markdown:
-            self._console.print(Panel(Markdown(message.content), title=heading))
-            meta_line = f"tags: {' '.join(message.meta.tags)} | importance: {message.meta.importance:.2f} | tokens: {message.token_count}"
-            self._console.print(meta_line)
+            self._console.print(f"[bold]{heading}[/bold]")
+            self._console.print(Markdown(message.content))
             return
         print(heading)
         print(message.content)
-        print(f"tags: {' '.join(message.meta.tags)} | importance: {message.meta.importance:.2f} | tokens: {message.token_count}")
 
     def spinner(self, text: str = "Thinking..."):
         if self._console and Status:
@@ -90,8 +89,8 @@ class TerminalConsole:
             content_preview = msg.content[:200]
             if len(msg.content) > 200:
                 content_preview += "..."
-            if self._console and Panel and Markdown:
-                self._console.print(Panel(Markdown(content_preview), title=role_label, border_style="dim"))
+            if self._console:
+                self._console.print(f"[dim bold]{role_label}[/dim bold] [dim]{content_preview}[/dim]")
             else:
                 print(f"{role_label} {content_preview}")
         if self._console:
