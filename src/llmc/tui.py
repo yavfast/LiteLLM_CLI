@@ -650,24 +650,16 @@ class TUIConsole:
             return None
         return value
 
-    def print_help(self) -> None:
-        help_text = "\n".join([
-            "/help - show commands",
-            "/model [name] - interactive provider/model selection, or direct switch",
-            "/thinking [level] - show or override reasoning effort",
-            "/models - list models",
-            "/compact - compact current session",
-            "/clear - start a fresh session",
-            "/context - show current context layers",
-            "/shell <cmd> - run a shell command",
-            "/web <query> - run Tavily web search directly",
-            "/status - show local system status",
-            "/delegate <task> - run a subagent",
-            "/exit - exit the client",
-            "",
+    def print_help(self, command_registry: object | None = None) -> None:
+        if command_registry is not None and hasattr(command_registry, "help_lines"):
+            command_lines = list(command_registry.help_lines("repl"))
+        else:
+            command_lines = ["(no commands registered)"]
+        keybindings = [
             "TUI keys: Alt+↑/↓ scroll feed, PgUp/PgDn, Ctrl+F = follow bottom, Ctrl+E = toggle tool traces",
             "         Enter = send,  Ctrl+J or Alt+Enter = new line in input",
-        ])
+        ]
+        help_text = "\n".join([*command_lines, "", *keybindings])
         self._push_entry(self._info_entry(help_text))
 
     def stop(self) -> None:
