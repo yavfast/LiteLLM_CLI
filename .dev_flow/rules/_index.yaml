@@ -27,6 +27,10 @@ rules:
     file: architecture.md
     summary: Optional dependencies wrapped with try/except at import site
     severity: must
+  - id: R_ARCH_07
+    file: architecture.md
+    summary: Bulk-data tool defaults minimize context consumption (default 1 result, refine query instead of raising count)
+    severity: must
   - id: R_ERR_01
     file: error-handling.md
     summary: Tools return dict with ok=false on failure, never raise

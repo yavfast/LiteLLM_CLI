@@ -1,6 +1,6 @@
 # Tool & Command Registries — Implementation Plan
 
-Status: in-progress
+Status: completed
 Plan-ID: PL_LLMC_REGISTRIES
 Version: v1
 Created: 2026-04-18
@@ -37,17 +37,17 @@ will entrench the duplication the command registry exists to eliminate.
 
 ## 3. Phase Summary
 
-| Phase | Goal | Depends on | Deliverable |
-|-------|------|------------|-------------|
-| P1 | Tool-registry scaffolding | — | `src/llmc/tools/_registry.py`, `RuntimeContext`, `register_tool` decorator, `DuplicateToolError`, `ToolRegistrationError` |
-| P2 | Migrate existing tools into the package | P1 | `tools/{web_search_tavily,system_status,shell_execute,current_datetime}.py`; `tools.py` removed |
-| P3 | Swap `ToolRegistry.default` to auto-discovery | P2 | `pkgutil.walk_packages`-backed discovery; dedup tool names |
-| P4 | Introduce `CommandDef` and `CommandRegistry` | — | `src/llmc/commands.py` with dataclass, registration, lookup, help-lines, completer composition, error types |
-| P5 | Port REPL `_handle_command` to registry dispatch | P4 | `app.py` REPL dispatcher routes through `CommandRegistry.get`; handlers extracted as module-level functions |
-| P6 | Port CLI argparse to registry (scope=`cli`) | P4 | `cli.py` builds subparsers from `CommandRegistry.by_scope("cli")` |
-| P7 | Render `/help` from `registry.help_lines` | P4, P5 | `console.py` `print_help` reads registry, not a hard-coded string |
-| P8 | Add registry tests | P1–P7 | unit tests for registries; regression tests for existing tool/command surface |
-| P9 | TUI wiring checklist | P4 | documentation note in `src/llmc/tui.py` ( future PR) referring to registry |
+| Phase | Goal | Depends on | Status | Deliverable |
+|-------|------|------------|--------|-------------|
+| P1 | Tool-registry scaffolding | — | [DONE] | `src/llmc/tools/_registry.py` (RuntimeContext, register_tool, build_registry, DuplicateToolError, ToolRegistrationError) |
+| P2 | Migrate existing tools into the package | P1 | [DONE] | `tools/{current_datetime,shell_execute,system_status,web_search_tavily}.py`; `tools.py` removed; `ShellTool` → `src/llmc/shell.py` |
+| P3 | Swap `ToolRegistry.default` to auto-discovery | P2 | [DONE] | `pkgutil.walk_packages`-backed discovery; `is_idempotent()` exposed |
+| P4 | Introduce `CommandDef` and `CommandRegistry` | — | [DONE] | `src/llmc/commands.py` — dataclass, registration, lookup, help_lines, error types, `assert_cli_metadata_matches` |
+| P5 | Port REPL `_handle_command` to registry dispatch | P4 | [DONE] | `app.py` REPL dispatcher collapsed to `registry.get(name)`; handlers extracted as `_cmd_*` methods |
+| P6 | Port CLI argparse to registry (scope=`cli`) | P4 | [DONE] | `cli.py` iterates `CLI_COMMAND_METADATA`; single registry handler call for every cli-scope command |
+| P7 | Render `/help` from `registry.help_lines` | P4, P5 | [DONE] | `console.py` `print_help(command_registry)` — no hand-maintained string |
+| P8 | Add registry tests | P1–P7 | [DONE] | `tests/test_tool_registry.py` (+11), `tests/test_command_registry.py` (+19); 128/128 tests pass |
+| P9 | TUI wiring checklist | P4 | [DONE] | Header docstring in `src/llmc/tui.py` enumerating contract for future TUI command PR |
 
 ## 4. Phase Details
 
@@ -177,4 +177,5 @@ Live verification (manual, end of P8):
 
 ## 9. Changelog
 
+- 2026-04-18: All 9 phases completed. Tool registry (4 tools auto-discovered, is_idempotent flag honored). Command registry (13 CommandDef entries, unified REPL+CLI dispatch, `/help` from registry). 30 new tests passing (128/128 total). TUI checklist docstring in place for the upcoming TUI command PR. Status → completed.
 - 2026-04-18: created from [C_LLMC_02_07] and [C_LLMC_02_08] after the concept phase completed this morning.

@@ -1,6 +1,23 @@
 """
 Full-screen TUI console for llmc, implemented with prompt_toolkit.
 
+[C_LLMC_02_08] / [SP_LLMC_09_03] — TUI integration checklist for the future
+full-command-surface PR (when slash-command UI lands in this module):
+
+    1. Read slash commands from ``app.command_registry.by_scope("tui")``;
+       do NOT declare a local command table here.
+    2. Render ``/help`` text via ``app.command_registry.help_lines("tui")``.
+    3. Use ``app.command_registry.get(name)`` for dispatch; never replicate
+       the ``_cmd_*`` handlers that live on ``LLMCApplication``.
+    4. For argument completion, compose completers via a registry method
+       (``completer()`` — TBD when prompt_toolkit wiring is added).
+    5. When adding a TUI-only command, create a ``CommandDef`` with
+       ``scopes=frozenset({"tui"})`` in ``llmc.commands.build_command_registry``.
+
+Reviewers: if this file grows its own ``if cmd == "help": ...`` chain, that
+is a regression — please flag it. The command catalog lives in one place.
+
+
 Layout:
   ┌──────────────────────────────────────┐
   │  llmc v0.1                           │  ← header (1 line)
@@ -22,9 +39,10 @@ Threading model:
 from __future__ import annotations
 
 import os
+import sys
 import threading
 from dataclasses import dataclass, field
-from typing import Callable
+from typing import Any, Callable
 
 try:
     from prompt_toolkit import Application
@@ -47,6 +65,49 @@ from llmc import __version__
 
 _TOOL_SHORT_LIMIT = 30   # chars after which tool output is auto-collapsed
 _MSG_COLLAPSE_LINES = 60  # lines after which long messages become collapsible
+
+
+def _snapshot_tty() -> Any:
+    """Capture the terminal's current termios attributes, if we're on a TTY.
+
+    Returns an opaque snapshot suitable for ``_restore_tty``, or ``None``
+    when stdin is not a TTY (piped I/O, tests) or termios is unavailable
+    (non-Unix).
+    """
+    try:
+        import termios
+    except ImportError:
+        return None
+    try:
+        if not sys.stdin.isatty():
+            return None
+        return termios.tcgetattr(sys.stdin.fileno())
+    except Exception:
+        return None
+
+
+def _restore_tty(snapshot: Any) -> None:
+    """Restore termios attrs, cursor visibility, and leave altscreen.
+
+    Safe to call with ``None`` (no-op). Safe to call multiple times.
+    The escape sequences run unconditionally because the user reported the
+    terminal becoming unresponsive after exit — the worst case for emitting
+    them on a non-affected terminal is a brief cursor blink.
+    """
+    if snapshot is not None:
+        try:
+            import termios
+            termios.tcsetattr(sys.stdin.fileno(), termios.TCSADRAIN, snapshot)
+        except Exception:
+            pass
+    # \x1b[?25h   : show cursor
+    # \x1b[?1049l : leave alternate screen buffer
+    # \x1b[?1l    : reset DECCKM (cursor-key mode)
+    try:
+        sys.stdout.write("\x1b[?25h\x1b[?1049l\x1b[?1l")
+        sys.stdout.flush()
+    except Exception:
+        pass
 
 
 @dataclass
@@ -144,6 +205,11 @@ class TUIConsole:
         self._exiting: bool = False
         self._app: Application | None = None
         self._app_thread: threading.Thread | None = None
+        # Snapshot of termios attrs taken before the TUI starts, used by
+        # stop() as a belt-and-suspenders terminal restore in case
+        # prompt_toolkit does not unwind cleanly (e.g. daemon thread killed
+        # on process exit before its cleanup handlers run).
+        self._saved_tty: Any = _snapshot_tty()
 
         if _PT_AVAILABLE:
             self._setup_app()
@@ -605,8 +671,25 @@ class TUIConsole:
         self._push_entry(self._info_entry(help_text))
 
     def stop(self) -> None:
-        if self._app:
-            self._app.exit()
+        """Gracefully shut down the TUI and restore terminal state.
+
+        Called from ``LLMCApplication.repl()`` on every exit path (``/exit``,
+        Ctrl-D, Ctrl-C, exception). Without this, the daemon prompt_toolkit
+        thread can be killed by process teardown before its own cleanup runs,
+        leaving the terminal in altscreen / cbreak / no-echo mode.
+        """
+        if self._app is not None:
+            try:
+                self._app.exit()
+            except Exception:
+                pass
+        if self._app_thread is not None and self._app_thread.is_alive():
+            # Give prompt_toolkit's own teardown a chance to finish before
+            # we force-restore the terminal.
+            self._app_thread.join(timeout=2.0)
+        # Belt-and-suspenders: even if prompt_toolkit failed to restore,
+        # put the tty back the way we found it and leave altscreen.
+        _restore_tty(self._saved_tty)
 
 
 # ---------------------------------------------------------------------------

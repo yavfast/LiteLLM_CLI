@@ -28,12 +28,48 @@ class ToolsTests(unittest.TestCase):
                 }
             ],
         }
-        with patch("llmc.tools.urlopen") as mocked_urlopen:
+        with patch("llmc.tools.web_search_tavily.urlopen") as mocked_urlopen:
             mocked_urlopen.return_value.__enter__.return_value.read.return_value = json.dumps(fake_payload).encode("utf-8")
             result = tool.execute({"query": "weather in Kyiv", "max_results": 3})
         self.assertTrue(result["ok"])
         self.assertEqual(result["answer"], "Kyiv weather will be mild.")
         self.assertEqual(result["results"][0]["title"], "Forecast")
+
+    def test_tavily_tool_default_max_results_is_one(self) -> None:
+        # [R_ARCH_07] — default must be 1 to preserve context budget.
+        tool = TavilyWebSearchTool(api_key="test-key")
+        schema = tool.schema()
+        self.assertEqual(
+            schema["function"]["parameters"]["properties"]["max_results"]["default"],
+            1,
+        )
+
+    def test_tavily_tool_applies_default_when_max_results_missing(self) -> None:
+        # Missing max_results falls back to 1, not the old 5.
+        tool = TavilyWebSearchTool(api_key="test-key")
+        captured_payload: dict[str, object] = {}
+        fake_payload = {"answer": "x", "results": []}
+
+        def _capture(request: object, **_: object) -> object:
+            import json as _json
+            data = getattr(request, "data", None)
+            if data is not None:
+                captured_payload.update(_json.loads(data.decode("utf-8")))
+
+            class _FakeCM:
+                def __enter__(self_inner):  # type: ignore[no-untyped-def]
+                    class _Resp:
+                        def read(self):  # type: ignore[no-untyped-def]
+                            return _json.dumps(fake_payload).encode("utf-8")
+                    return _Resp()
+
+                def __exit__(self_inner, *a):  # type: ignore[no-untyped-def]
+                    return False
+            return _FakeCM()
+
+        with patch("llmc.tools.web_search_tavily.urlopen", side_effect=_capture):
+            tool.execute({"query": "weather"})
+        self.assertEqual(captured_payload.get("max_results"), 1)
 
     def test_system_status_tool_returns_core_metrics(self) -> None:
         with TemporaryDirectory() as tmp_dir:

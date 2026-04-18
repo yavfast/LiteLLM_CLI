@@ -300,20 +300,119 @@ def _extract_fallback_response(data: dict, raw: str) -> str:
     return json.dumps(data, ensure_ascii=False, indent=2)
 
 
+def _strip_code_fence(text: str) -> str:
+    """Remove a leading ``` fence (with optional language tag) and trailing ```.
+
+    Handles both ``` ```json ... ``` ``` and the inline form where fences
+    and body share a line. Robust to extra whitespace / BOM.
+    """
+    body = text.strip().lstrip("\ufeff").strip()
+    if not body.startswith("```"):
+        return body
+    # Drop the first fenced line (with optional language hint).
+    newline = body.find("\n")
+    if newline == -1:
+        # Single-line fence — unusual; fall back to the old trim-all-backticks.
+        return body.strip("`").strip()
+    body = body[newline + 1:]
+    # Drop a trailing fence if present.
+    if body.rstrip().endswith("```"):
+        body = body.rstrip()[:-3]
+    return body.strip()
+
+
+def _find_embedded_json(text: str) -> str | None:
+    """Locate the first balanced ``{...}`` block in ``text``.
+
+    Tolerates narration around the JSON (e.g. the LLM prefixes its answer
+    with "Here is the JSON:"). Respects string quoting so `{"x": "}"}`
+    parses correctly. Returns None if no balanced block is found.
+    """
+    start = text.find("{")
+    if start < 0:
+        return None
+    depth = 0
+    in_string = False
+    escape = False
+    for i in range(start, len(text)):
+        ch = text[i]
+        if escape:
+            escape = False
+            continue
+        if in_string:
+            if ch == "\\":
+                escape = True
+            elif ch == '"':
+                in_string = False
+            continue
+        if ch == '"':
+            in_string = True
+        elif ch == "{":
+            depth += 1
+        elif ch == "}":
+            depth -= 1
+            if depth == 0:
+                return text[start:i + 1]
+    return None
+
+
+def _coerce_response_string(value: Any, _depth: int = 0) -> str:
+    """Normalize an LLM-returned ``response`` field down to a plain string.
+
+    Tolerates the common shapes models emit when they treat ``response`` as
+    a container rather than a leaf: ``{"text": "..."}``, ``{"content": ...}``,
+    a list of chunks, nested dicts, etc. Recursion is bounded to avoid
+    pathological inputs.
+    """
+    if _depth > 4:
+        return ""
+    if value is None:
+        return ""
+    if isinstance(value, str):
+        return value.strip()
+    if isinstance(value, dict):
+        for key in ("text", "content", "message", "value", "body", "answer"):
+            nested = value.get(key)
+            coerced = _coerce_response_string(nested, _depth + 1)
+            if coerced:
+                return coerced
+        return ""
+    if isinstance(value, list):
+        parts: list[str] = []
+        for item in value:
+            coerced = _coerce_response_string(item, _depth + 1)
+            if coerced:
+                parts.append(coerced)
+        return "\n".join(parts).strip()
+    # primitive (int, float, bool)
+    return str(value).strip()
+
+
 def parse_structured_response(raw: str, user_text: str, file_refs: list[str]) -> StructuredLLMResponse:
-    payload = raw.strip()
-    if payload.startswith("```"):
-        payload = payload.strip("`")
-        if payload.startswith("json"):
-            payload = payload[4:].strip()
+    # [R_ERR_02] — never raise; always return a StructuredLLMResponse,
+    # synthesizing metadata when the contract is broken.
+    payload = _strip_code_fence(raw)
+    data: dict | None = None
     try:
         data = _parse_json_lenient(payload)
+    except (json.JSONDecodeError, ValueError, SyntaxError):
+        # Prose-wrapped JSON is common. Scan for the first balanced block
+        # before giving up and falling back to raw-text-as-response.
+        embedded = _find_embedded_json(raw)
+        if embedded is not None:
+            try:
+                data = _parse_json_lenient(embedded)
+            except (json.JSONDecodeError, ValueError, SyntaxError):
+                data = None
+
+    if isinstance(data, dict):
         user_tags = infer_tags(user_text, file_refs)
         user_summary = summarize_text(user_text, "User message")
         user_meta = _coerce_meta(data.get("user_meta"), user_tags, user_summary)
-        assistant_response = str(data.get("response", "")).strip()
+        assistant_response = _coerce_response_string(data.get("response"))
         if not assistant_response:
-            # LLM returned valid JSON but empty response — try to extract useful text
+            # Structured JSON but ``response`` was absent or unparseable —
+            # salvage what we can from sibling keys.
             assistant_response = _extract_fallback_response(data, raw)
         assistant_tags = infer_tags(assistant_response, []) + ["#assistant"]
         assistant_summary = summarize_text(assistant_response, "Assistant response")
@@ -324,27 +423,28 @@ def parse_structured_response(raw: str, user_text: str, file_refs: list[str]) ->
             assistant_meta=assistant_meta,
             raw_response=raw,
         )
-    except json.JSONDecodeError:
-        user_tags = infer_tags(user_text, file_refs)
-        response_tags = infer_tags(raw, []) + ["#assistant"]
-        return StructuredLLMResponse(
-            response=raw,
-            user_meta=MessageMeta(
-                tags=user_tags,
-                summary=summarize_text(user_text, "User message"),
-                scores=_default_scores(),
-                context="project:default",
-                tag_scores={tag: 0.7 for tag in user_tags},
-            ),
-            assistant_meta=MessageMeta(
-                tags=response_tags,
-                summary=summarize_text(raw, "Assistant response"),
-                scores=_default_scores(),
-                context="project:default",
-                tag_scores={tag: 0.7 for tag in response_tags},
-            ),
-            raw_response=raw,
-        )
+
+    # No usable JSON anywhere — raw text is the response; synthesize metadata.
+    user_tags = infer_tags(user_text, file_refs)
+    response_tags = infer_tags(raw, []) + ["#assistant"]
+    return StructuredLLMResponse(
+        response=raw,
+        user_meta=MessageMeta(
+            tags=user_tags,
+            summary=summarize_text(user_text, "User message"),
+            scores=_default_scores(),
+            context="project:default",
+            tag_scores={tag: 0.7 for tag in user_tags},
+        ),
+        assistant_meta=MessageMeta(
+            tags=response_tags,
+            summary=summarize_text(raw, "Assistant response"),
+            scores=_default_scores(),
+            context="project:default",
+            tag_scores={tag: 0.7 for tag in response_tags},
+        ),
+        raw_response=raw,
+    )
 
 
 def _extract_message(response: Any) -> dict[str, Any]:
@@ -380,14 +480,22 @@ def _extract_message(response: Any) -> dict[str, Any]:
 
 
 def _parse_json_lenient(text: str) -> dict:
-    """Parse JSON, falling back to ast.literal_eval for Python-style dicts."""
+    """Parse JSON, falling back to ast.literal_eval for Python-style dicts.
+
+    Raises ``json.JSONDecodeError`` (or the underlying ``ValueError`` /
+    ``SyntaxError`` that ``literal_eval`` can throw) when neither form
+    applies — callers must handle all three.
+    """
     try:
         return json.loads(text)
     except json.JSONDecodeError:
         pass
-    # Try Python-style dict (single quotes, True/False/None)
+    # Try Python-style dict (single quotes, True/False/None).
     import ast
-    parsed = ast.literal_eval(text)
+    try:
+        parsed = ast.literal_eval(text)
+    except (ValueError, SyntaxError):
+        raise json.JSONDecodeError("Not a JSON or Python dict", text, 0)
     if isinstance(parsed, dict):
         return parsed
     raise json.JSONDecodeError("Not a JSON or Python dict", text, 0)

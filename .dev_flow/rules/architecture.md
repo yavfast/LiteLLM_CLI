@@ -73,3 +73,43 @@ Severity: **must**
 
 No module-level mutable state. All state lives inside class instances.
 Module-level constants (regex patterns, tag maps) are immutable.
+
+## [R_ARCH_07] Bulk-data tool defaults minimize context consumption
+Severity: **must**
+
+Tools that can return variable-sized payloads (web search, file listings,
+system status with selectable scopes, shell output, any future bulk fetcher)
+default to the **smallest useful payload**. Callers — typically the LLM —
+must explicitly opt into more.
+
+Rationale: [C_LLMC_01_06] targets 8K-32K context windows. A tool that defaults
+to 5-10 results gives the model no budget to reason; it forces context bloat
+on every unrelated turn that follows. A tool that defaults to 1 result lets
+the model refine the query and call again if the single result is insufficient
+— a cheaper, higher-quality pattern than bulk fetching and filtering in-context.
+
+Rules for authors of such tools:
+- Set the default to the minimum useful count (typically `1`).
+- In the schema description, explicitly tell the model to refine the query
+  instead of raising the count. The schema is the model's instruction surface
+  — silence here is an instruction to guess.
+- Document the default and the reasoning in the tool's spec section.
+
+Example — [src/llmc/tools/web_search_tavily.py](../../src/llmc/tools/web_search_tavily.py):
+```python
+"max_results": {
+    "type": "integer",
+    "description": (
+        "Number of results to return. Default 1. Raise only when "
+        "you explicitly need to compare multiple sources..."
+    ),
+    "default": 1,
+},
+```
+
+Anti-pattern:
+```python
+# The model sees "default: 10" and fetches 10 results on every call,
+# regardless of whether the question actually needs them.
+"max_results": {"type": "integer", "default": 10}
+```

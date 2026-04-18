@@ -163,21 +163,11 @@ class TerminalConsole:
             return None
         return value
 
-    def print_help(self) -> None:
-        help_text = "\n".join(
-            [
-                "/help - show commands",
-                "/model [name] - interactive provider/model selection, or direct switch",
-                "/thinking [level] - show or override reasoning effort",
-                "/models - list models",
-                "/compact - compact current session",
-                "/clear - start a fresh session",
-                "/context - show current context layers",
-                "/shell <cmd> - run a shell command",
-                "/web <query> - run Tavily web search directly",
-                "/status - show local system status",
-                "/delegate <task> - run a subagent",
-                "/exit - exit the client",
-            ]
-        )
+    def print_help(self, command_registry: object | None = None) -> None:
+        # [C_LLMC_02_08] / [SP_LLMC_09_03] — /help lines come from the command
+        # registry when present; no hand-maintained duplicate list.
+        if command_registry is not None and hasattr(command_registry, "help_lines"):
+            help_text = "\n".join(command_registry.help_lines("repl"))
+        else:
+            help_text = "(no commands registered)"
         self.print_info(help_text)

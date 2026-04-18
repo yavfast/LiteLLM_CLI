@@ -7,6 +7,7 @@ from pathlib import Path
 
 from llmc import __version__
 from llmc.app import LLMCApplication
+from llmc.commands import CLI_COMMAND_METADATA
 from llmc.providers import normalize_model_name
 
 
@@ -44,7 +45,11 @@ def build_parser() -> argparse.ArgumentParser:
     config_parser = subparsers.add_parser("config", help="Show configuration")
     config_parser.add_argument("section", nargs="?", default="")
 
-    subparsers.add_parser("models", help="List available models")
+    # [C_LLMC_02_08] / [SP_LLMC_09_01] — CLI-scope registry commands are
+    # declared once in llmc.commands.CLI_COMMAND_METADATA; we construct
+    # matching subparsers here and dispatch them via the registry in main().
+    for name, help_text in CLI_COMMAND_METADATA:
+        subparsers.add_parser(name, help=help_text)
 
     return parser
 
@@ -83,8 +88,13 @@ def main(argv: list[str] | None = None) -> int:
         print(json.dumps(snapshot, ensure_ascii=False, indent=2))
         return 0
 
-    if args.command == "models":
-        app.run_once("/models")
+    # [SP_LLMC_09_01] — dispatch every registry-backed CLI command through
+    # the same CommandDef handler used by REPL/TUI. No per-command branch.
+    registry_command = app.command_registry.get(args.command) if args.command else None
+    if registry_command is not None and "cli" in registry_command.scopes:
+        outcome = registry_command.handler([])
+        if outcome.message:
+            print(outcome.message)
         return 0
 
     return app.repl()

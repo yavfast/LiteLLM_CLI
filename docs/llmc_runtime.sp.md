@@ -286,11 +286,17 @@ Errors:
 Inputs:
 - `query: str`
 - `topic: general|news`
-- `max_results: int`
+- `max_results: int` — **default `1`**, clamped to `[1, 10]`. The schema
+  description explicitly instructs the LLM to refine the query instead of
+  raising `max_results` when a single result is insufficient. This is an
+  intentional guardrail against runaway context consumption ([R_ARCH_07],
+  [C_LLMC_01_06]).
 
 Behavior:
 - returns an error payload when `TAVILY_API_KEY` is absent
 - normalizes Tavily results to title, url, content, and score fields
+- missing `max_results` uses the default (`1`); unlikely-but-possible falsy
+  values (`0`, empty string) also fall back to `1`
 
 ### [SP_LLMC_06_03] system_status
 
@@ -628,6 +634,7 @@ Implemented tests relevant to this specification include:
 
 ## 14. Changelog
 
+- 2026-04-18: SP_LLMC_06_02 updated — `web_search_tavily.max_results` default lowered from 5 → 1 to protect small-context models (8K-32K per [C_LLMC_01_06]). Schema description now instructs the LLM to refine the query rather than raise the result count. Captured as must-level rule [R_ARCH_07] in `.dev_flow/rules/architecture.md`.
 - 2026-04-18: SP_LLMC_06_01 extended with full registry-entry contract and migration-facing invariants. Added SP_LLMC_06_06 (tool registration decorator) and SP_LLMC_06_07 (tool auto-discovery) implementing [C_LLMC_02_07]. Rewrote SP_LLMC_09_01 and SP_LLMC_09_02 to derive surfaces from a registry; added SP_LLMC_09_03 (command registry — CommandDef, registration, lookup, errors, verification) implementing [C_LLMC_02_08]. Plan: [registries.plan.md](./registries.plan.md).
 - 2026-04-13: SP_LLMC_05_03 updated — LiteLLMRuntimeProvider dedupes identical tool calls within one `complete()` invocation to avoid redundant web/shell/disk requests.
 - 2026-04-13: SP_LLMC_07_01 updated — auto-resume restricted to sessions from the current UTC date; stale-date files start a fresh session.

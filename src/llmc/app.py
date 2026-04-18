@@ -4,6 +4,7 @@ import json
 from pathlib import Path
 from typing import Any
 
+from llmc.commands import CLI_COMMAND_METADATA, build_command_registry
 from llmc.config import AppConfig, get_config_dir, load_config, resolve_model_thinking, save_config
 from llmc.console import TerminalConsole
 from llmc.context import ContextManager
@@ -22,7 +23,8 @@ from llmc.auth import (
 from llmc.providers import get_model_context_size, list_available_models, normalize_model_name, parse_structured_response, resolve_provider, setup_env_early
 from llmc.storage import SessionStore
 from llmc.subagents import format_multi_results, spawn_subagent, spawn_subagents
-from llmc.tools import ShellTool, ToolRegistry
+from llmc.shell import ShellTool
+from llmc.tools import ToolRegistry
 from llmc.utils import now_utc, slugify
 
 
@@ -52,6 +54,9 @@ class LLMCApplication:
         self.current_role = "main_agent"
         self.current_thinking_override: str | None = None
         self.tool_registry = ToolRegistry.default(root_dir)
+        # [C_LLMC_02_08] every surface reads CommandDef entries from this one registry.
+        self.command_registry = build_command_registry(self)
+        self.command_registry.assert_cli_metadata_matches(CLI_COMMAND_METADATA)
 
     def run_once(self, raw_input: str, json_mode: bool = False) -> dict[str, object]:
         outcome, payload = self._handle(raw_input, render_output=not json_mode)
@@ -73,27 +78,39 @@ class LLMCApplication:
         except Exception:
             pass  # fall back to TerminalConsole
 
-        first_loop = True
-        while True:
-            messages = self.store.load_messages(self.active_session)
-            last_assembly = self.context_manager.assemble_context(messages, ["#general"], self.current_model)
-            self.console.print_status(self.current_model, last_assembly.total_tokens, self.config.general.token_budget)
-            if first_loop and messages:
-                self.console.print_history(messages)
-                first_loop = False
-            elif first_loop:
-                first_loop = False
-            try:
-                raw_input = self.console.read_input("> ")
-            except (EOFError, KeyboardInterrupt):
-                return 0
-            outcome, _ = self._handle(raw_input)
-            if outcome.message:
-                self.console.print_info(outcome.message)
-            if outcome.show_context:
-                self.console.print_context(outcome.show_context)
-            if outcome.should_exit:
-                return 0
+        # try/finally so terminal state is restored on EVERY exit path
+        # (Ctrl-D, Ctrl-C, /exit command, uncaught exception). Without this,
+        # the TUI's daemon thread is killed mid-flight and leaves the tty
+        # in altscreen / cbreak / no-echo mode.
+        try:
+            first_loop = True
+            while True:
+                messages = self.store.load_messages(self.active_session)
+                last_assembly = self.context_manager.assemble_context(messages, ["#general"], self.current_model)
+                self.console.print_status(self.current_model, last_assembly.total_tokens, self.config.general.token_budget)
+                if first_loop and messages:
+                    self.console.print_history(messages)
+                    first_loop = False
+                elif first_loop:
+                    first_loop = False
+                try:
+                    raw_input = self.console.read_input("> ")
+                except (EOFError, KeyboardInterrupt):
+                    return 0
+                outcome, _ = self._handle(raw_input)
+                if outcome.message:
+                    self.console.print_info(outcome.message)
+                if outcome.show_context:
+                    self.console.print_context(outcome.show_context)
+                if outcome.should_exit:
+                    return 0
+        finally:
+            stop = getattr(self.console, "stop", None)
+            if callable(stop):
+                try:
+                    stop()
+                except Exception:
+                    pass
 
     def _handle(self, raw_input: str, render_output: bool = True) -> tuple[CommandOutcome, dict[str, object]]:
         parsed = parse_user_input(raw_input)
@@ -157,80 +174,102 @@ class LLMCApplication:
         return CommandOutcome(), payload
 
     def _handle_command(self, command_name: str, args: list[str]) -> CommandOutcome:
-        if command_name == "help":
-            self.console.print_help()
-            return CommandOutcome()
-        if command_name == "exit":
-            return CommandOutcome(should_exit=True, message="Bye")
-        if command_name == "model":
-            if args:
-                self.current_model = normalize_model_name(args[0])
-                self._update_token_budget()
-                self._persist_model_choice()
-                return CommandOutcome(message=f"Active model: {self.current_model} (context: {self.config.general.token_budget})")
-            return self._interactive_model_select()
-        if command_name == "thinking":
-            if not args:
-                return CommandOutcome(message=f"Active thinking: {self.current_thinking}")
-            self.current_thinking_override = args[0].strip().lower()
-            return CommandOutcome(message=f"Thinking set to: {self.current_thinking}")
-        if command_name == "models":
-            models = list_available_models(self.config, self.current_model)
-            return CommandOutcome(message="\n".join(models))
-        if command_name == "compact":
-            messages = self.store.compact(self.active_session)
-            context = self.context_manager.assemble_context(messages, ["#context"], self.current_model)
-            return CommandOutcome(message="Session compacted", show_context=context)
-        if command_name == "clear":
-            self.active_session = self.store.create_session(slugify(now_utc().replace(":", "-")))
-            return CommandOutcome(message=f"Started new session: {self.active_session.session_id}")
-        if command_name == "context":
-            messages = self.store.load_messages(self.active_session)
-            context = self.context_manager.assemble_context(messages, ["#context"], self.current_model)
-            return CommandOutcome(show_context=context)
-        if command_name == "shell":
-            if not args:
-                return CommandOutcome(message="Usage: /shell <cmd>")
-            command = " ".join(args)
-            if not self.config.tools.auto_approve:
-                approved, allow_all, edited = self.console.confirm_action(f"Run command: {command}")
-                if not approved:
-                    return CommandOutcome(message="Shell command rejected")
-                if allow_all:
-                    self.config.tools.auto_approve = True
-                if edited is not None:
-                    command = edited
-            shell = ShellTool(self.root_dir, self.config.tools.shell_timeout, self.config.tools.output_max_lines)
-            result = shell.run(command)
-            body = result.stdout or result.stderr or "(no output)"
-            return CommandOutcome(message=f"exit_code={result.exit_code}\n{body}")
-        if command_name == "delegate":
-            if not args:
-                return CommandOutcome(message="Usage: /delegate <task>")
-            task = " ".join(args)
-            response = spawn_subagent(self.data_dir, task, infer_tags(task), provider=self.current_model)
-            return CommandOutcome(message=response)
-        if command_name == "delegate-multi":
-            if not args:
-                return CommandOutcome(message="Usage: /delegate-multi <task1> | <task2> | ...")
-            raw_tasks = " ".join(args).split("|")
-            tasks = [
-                SubagentTask(description=t.strip(), tags=infer_tags(t.strip()), provider=self.current_model)
-                for t in raw_tasks if t.strip()
-            ]
-            if not tasks:
-                return CommandOutcome(message="No tasks specified")
-            results = spawn_subagents(self.data_dir, tasks, max_workers=4)
-            return CommandOutcome(message=format_multi_results(results))
-        if command_name == "web":
-            if not args:
-                return CommandOutcome(message="Usage: /web <query>")
-            result = self.tool_registry.execute("web_search_tavily", {"query": " ".join(args), "max_results": 5})
-            return CommandOutcome(message=json.dumps(result, ensure_ascii=False, indent=2))
-        if command_name == "status":
-            result = self.tool_registry.execute("system_status", {"scope": "full"})
-            return CommandOutcome(message=json.dumps(result, ensure_ascii=False, indent=2))
-        return CommandOutcome(message=f"Unknown command: /{command_name}")
+        # [C_LLMC_02_08] — every slash command goes through the registry;
+        # no inline if/elif branches. Unknown-command fallback preserved.
+        command = self.command_registry.get(command_name)
+        if command is None:
+            return CommandOutcome(message=f"Unknown command: /{command_name}")
+        return command.handler(args)
+
+    # ---- Command handlers (registered via build_command_registry) ---------
+
+    def _cmd_help(self, args: list[str]) -> CommandOutcome:
+        self.console.print_help(self.command_registry)
+        return CommandOutcome()
+
+    def _cmd_exit(self, args: list[str]) -> CommandOutcome:
+        return CommandOutcome(should_exit=True, message="Bye")
+
+    def _cmd_model(self, args: list[str]) -> CommandOutcome:
+        if args:
+            self.current_model = normalize_model_name(args[0])
+            self._update_token_budget()
+            self._persist_model_choice()
+            return CommandOutcome(message=f"Active model: {self.current_model} (context: {self.config.general.token_budget})")
+        return self._interactive_model_select()
+
+    def _cmd_thinking(self, args: list[str]) -> CommandOutcome:
+        if not args:
+            return CommandOutcome(message=f"Active thinking: {self.current_thinking}")
+        self.current_thinking_override = args[0].strip().lower()
+        return CommandOutcome(message=f"Thinking set to: {self.current_thinking}")
+
+    def _cmd_models(self, args: list[str]) -> CommandOutcome:
+        models = list_available_models(self.config, self.current_model)
+        return CommandOutcome(message="\n".join(models))
+
+    def _cmd_compact(self, args: list[str]) -> CommandOutcome:
+        messages = self.store.compact(self.active_session)
+        context = self.context_manager.assemble_context(messages, ["#context"], self.current_model)
+        return CommandOutcome(message="Session compacted", show_context=context)
+
+    def _cmd_clear(self, args: list[str]) -> CommandOutcome:
+        self.active_session = self.store.create_session(slugify(now_utc().replace(":", "-")))
+        return CommandOutcome(message=f"Started new session: {self.active_session.session_id}")
+
+    def _cmd_context(self, args: list[str]) -> CommandOutcome:
+        messages = self.store.load_messages(self.active_session)
+        context = self.context_manager.assemble_context(messages, ["#context"], self.current_model)
+        return CommandOutcome(show_context=context)
+
+    def _cmd_shell(self, args: list[str]) -> CommandOutcome:
+        if not args:
+            return CommandOutcome(message="Usage: /shell <cmd>")
+        command = " ".join(args)
+        if not self.config.tools.auto_approve:
+            approved, allow_all, edited = self.console.confirm_action(f"Run command: {command}")
+            if not approved:
+                return CommandOutcome(message="Shell command rejected")
+            if allow_all:
+                self.config.tools.auto_approve = True
+            if edited is not None:
+                command = edited
+        shell = ShellTool(self.root_dir, self.config.tools.shell_timeout, self.config.tools.output_max_lines)
+        result = shell.run(command)
+        body = result.stdout or result.stderr or "(no output)"
+        return CommandOutcome(message=f"exit_code={result.exit_code}\n{body}")
+
+    def _cmd_delegate(self, args: list[str]) -> CommandOutcome:
+        if not args:
+            return CommandOutcome(message="Usage: /delegate <task>")
+        task = " ".join(args)
+        response = spawn_subagent(self.data_dir, task, infer_tags(task), provider=self.current_model)
+        return CommandOutcome(message=response)
+
+    def _cmd_delegate_multi(self, args: list[str]) -> CommandOutcome:
+        if not args:
+            return CommandOutcome(message="Usage: /delegate-multi <task1> | <task2> | ...")
+        raw_tasks = " ".join(args).split("|")
+        tasks = [
+            SubagentTask(description=t.strip(), tags=infer_tags(t.strip()), provider=self.current_model)
+            for t in raw_tasks if t.strip()
+        ]
+        if not tasks:
+            return CommandOutcome(message="No tasks specified")
+        results = spawn_subagents(self.data_dir, tasks, max_workers=4)
+        return CommandOutcome(message=format_multi_results(results))
+
+    def _cmd_web(self, args: list[str]) -> CommandOutcome:
+        if not args:
+            return CommandOutcome(message="Usage: /web <query>")
+        # [R_ARCH_07] honor tool default (1 result). If the user wants more,
+        # they can call the tool from LLM context where the schema guides usage.
+        result = self.tool_registry.execute("web_search_tavily", {"query": " ".join(args)})
+        return CommandOutcome(message=json.dumps(result, ensure_ascii=False, indent=2))
+
+    def _cmd_status(self, args: list[str]) -> CommandOutcome:
+        result = self.tool_registry.execute("system_status", {"scope": "full"})
+        return CommandOutcome(message=json.dumps(result, ensure_ascii=False, indent=2))
 
     def _interactive_model_select(self) -> CommandOutcome:
         """Interactive provider and model selection flow."""
